@@ -1,0 +1,162 @@
+# MiniApp 市场（`miniapp-market`）
+
+[English](README.md) | 简体中文
+
+MiniApp 市场是运行在 MiniMax Code 桌面端里的一个 Mini App。它列出已经合入
+[`MiniMax-AI/MiniMax-Code-MiniApps`](https://github.com/MiniMax-AI/MiniMax-Code-MiniApps) 的社区
+MiniApp，在安装前把每个插件要什么权限、需要多新的客户端、自带哪些能力摆出来，然后在本机完成安装、
+更新、卸载和回滚。对 Agent 说「打开 MiniApp 市场」，页面就会在 `/market` 打开。
+
+## 功能
+
+- **发现已合入的社区目录。** 解析上游生成的两张目录表格 —— 中文在 `README.zh-CN.md`，英文在
+  `README.md`，各自夹在 `<!-- miniapps-catalog:start -->` 与 `<!-- miniapps-catalog:end -->` 标记之间
+  —— 再按插件 id 合并：先按中文表顺序排列，只在英文表出现的条目追加在后。每一行都会用该插件自己的
+  `.minimax-plugin/plugin.json` 和 `miniapp/miniapp.json` 补全，并缓存 15 分钟到
+  `context.dataDir/cache/catalog.json`，所以再次打开页面不必走网络。图标只从插件自己的仓库路径读取
+  （`.png`、`.jpg`、`.jpeg`、`.webp`），缓存在 `context.dataDir/cache/icons/`。
+- **安装前先看清它要什么。** 详情抽屉会列出插件声明的每一项权限并标注风险等级（高 / 中 / 低）、
+  根据清单推算出的最低 MiniMax Code 版本、自带能力的数量（Skills、MCP 服务、Agent、应用、钩子、
+  Host 绑定），以及插件自己的中英文 README。README 里的 `数据与权限` 小节（`隐私与数据安全` 与英文
+  标题 `Data & access` 同样识别）会被单独抽出来，作为高亮提示重复在正文之前；`测试环境` 也同样
+  展示，这样最先读到的就是数据与访问说明。
+- **只下载一个插件目录，而不是整仓库。** 有 git 时，它在 `context.dataDir/repo-cache` 里做一次
+  不要 blob、只要 1 层历史、不检出工作区的稀疏克隆，把 `sparse-checkout` 只指向
+  `plugins/<author>/<plugin-id>`，检出该路径后仅复制这一个目录。git 不可用或下载失败时，同一次安装
+  会退回到 GitHub REST 目录树加 `raw.githubusercontent.com` 逐文件下载。设置面板可以把方式固定为
+  `auto`、`git` 或 `api`。
+- **管理本机安装。** 安装、更新、回滚都会先在目标旁边暂存新内容、校验通过，再用目录重命名换上；卸载
+  则是先备份、把目录改名挪开再删除。任何会替换或删除已装插件的操作，都会先把现状备份到
+  `context.dataDir/backups/<pluginId>/<backupId>/`（`payload/` 加 `meta.json`）。回滚就是恢复其中
+  一份备份，恢复前还会为当前安装再存一份安全备份。每个插件保留的备份数可配置（1–20，默认 5）。
+- **保护自己，并提醒重启。** `miniapp-market` 拒绝安装、覆盖、卸载或回滚它自己
+  （`403 SELF_PROTECTED`）；每次改动都会在 `context.dataDir/pending-restart.json` 记一条待重启动作，
+  页面据此显示「重启 MiniMax Code」横幅，直到你重启或手动关闭。服务端要求显式确认：不带
+  `confirmPermissions: true` 不能安装，不带 `confirm: true` 不能卸载，回滚则必须指定具体的
+  `backupId`。
+
+所有内容都在 `/market` 这一个页面上：**发现**（完整社区目录，支持搜索、分类与权限筛选）、
+**已安装**（本机实际存在的插件，包括目录里已不再列出的）、**可更新**（已装版本落后于目录的）、
+**备份**（全部已存备份，可恢复或删除）。
+
+## 安装
+
+1. 把 `miniapp-market/` 整个目录（包括隐藏的 `.minimax-plugin/`）复制到 MiniMax Code 的插件目录，
+   目录名保持 `miniapp-market`，例如 `~/.minimax/plugins/miniapp-market/`。
+   （或在 MiniMax Code 3.1.11+ 的插件页点击 **创建 → Mini App → 从 Git 仓库导入**，直接粘贴 `https://github.com/charlesnty612/miniapp-market`。）
+2. 重启 MiniMax Code，让宿主重新加载插件。
+3. 对 Agent 说「打开 MiniApp 市场」（或 "Open MiniApp Market"）。
+
+MiniApp 市场写入的插件目录按以下顺序解析：设置里的 `customPluginsDir`、宿主围绕 `pluginRoot` 的
+布局、从 `context.dataDir` 向上寻找与 `config.yaml` 或 `v2/` 并列的 `plugins/`、最后才是
+`~/.minimax/plugins`。设置里会显示解析出的路径、由哪条规则选中、以及有没有找到 git，`customPluginsDir`
+字段可以覆盖这个选择。
+
+## 一次安装的过程
+
+1. 页面拉取插件详情，其中带着 README、权限和最低版本。
+2. 确认弹窗再次列出最低版本和权限清单；确认后发出带 `confirmPermissions: true` 的
+   `POST /api/install`。
+3. 安装器下载到 `<pluginsDir>/.miniapp-market-stage-<pluginId>-<随机串>/`，校验清单、UTF-8、可移植
+   路径、无符号链接，以及最多 1024 个文件 / 单文件 16 MiB / 合计 64 MiB 的上限；已有安装则先备份，
+   再用重命名换目录。
+4. 结果返回 `restartRequired: true`，横幅一直保留到你重启或关闭。
+
+## 测试环境
+
+- **MiniMax Code 3.1.25，Windows 11**，Node.js 24.22.0，git 2.55.0.windows.3。
+- `miniapp/miniapp.json` 声明了 `"engines": { "mcode": ">=3.1.20" }`，而 `surface.window`
+  （`1160×780`，最小 `720×520`）需要 3.1.2，因此这个包的下限是 3.1.20。
+- 上游契约校验：在 Node.js 24.22.0 下用 `MiniMax-AI/MiniMax-Code-MiniApps` 的
+  `scripts/validate.mjs` 校验本目录，除了 `LAYOUT_AUTHOR_NOT_LOWERCASE` 之外没有任何错误和警告。
+  这一条只是因为该目录是在 `plugins/<小写作者名>/` 之外被校验的；放进仓库的
+  `plugins/charlesnty612/miniapp-market/` 后即可通过。
+- 自动化测试套件（`npm test` -> `node --test "tests/*.test.mjs"`，在 Node.js 24.22.0 / Windows 11 上运行）：**共 27 个套件 192 项测试 —— 191 项通过、0 项失败、1 项跳过**（`validateStagedPackage` 的大小写冲突用例因本地 NTFS 不区分大小写而自动跳过）：
+  - `tests/catalog-parser.test.mjs`（72 项）：目录表解析、中英合并、权限归一化与风险等级、最低版本推算、`Data & access` / `Tested environment` 抽取、缓存 TTL、离线回退、图标磁盘缓存。
+  - `tests/config-and-local.test.mjs`（64 项）：URL 校验、请求体限制、原子写入、四级插件目录解析、设置脱敏、重启待办、SemVer 比较、已装插件扫描、备份创建/列表/裁剪/删除。
+  - `tests/installer.test.mjs`（27 项）：暂存包校验、本地真实 `git` 稀疏检出（`--filter=blob:none --no-checkout --depth=1 --sparse`）、GitHub API 目录树 + raw 回退、限流映射、自我保护与并发锁（`409 MUTATION_BUSY`）。
+  - `tests/server-http.test.mjs`（29 项）：回环 `start(context)` 完整 HTTP 往返，覆盖 `/market`、静态资源白名单、`/api/bootstrap`、`/api/catalog`、`/api/plugin/:id`、`/api/install` 显式确认、更新 → 备份 → 回滚 → 卸载 → 删备份、令牌脱敏、清缓存、横幅关闭及 `dispose()` / `AbortSignal` 关闭。
+- **桌面端渲染尚未验证**：以上检查都在无界面环境下完成，在 MiniMax Code 3.1.25 桌面窗口里打开
+  `/market` 仍是需要人工确认的一步，本次没有做。
+
+## 数据与权限
+
+- **声明的宿主权限：无。** `miniapp/miniapp.json` 既没有 `permissions`，也没有任何旧版 `*Access`
+  字段。因此本 Mini App 不运行 Agent 回合、不读取也不监听你的会话、不调用 MCP 或 Connector 工具、
+  不使用麦克风 / 摄像头 / 通知、也不读取你当前位于宿主的哪个界面。页面只用到
+  `window.miniapp.host.ui` 跟随宿主主题与语言、点击按钮时调用
+  `window.miniapp.host.navigation.open({ id: 'plugins' })`、以及可选的 `window.miniapp.window`
+  把页面弹出为独立窗口或收回面板。
+- **`context.dataDir` 内读写的文件：**
+  - `settings.json`（以 `0o600` 模式写入）：下载方式、备份数量、三个基础地址、可选的自定义插件目录，
+    以及你在设置里填的 GitHub PAT。接口从不返回该令牌，只返回 `hasGithubToken`；服务端所有对外错误
+    信息都会先抹掉它。在 Windows 上系统只把 POSIX 权限位当参考（`stat` 该文件会看到 `0o666`），
+    那里真正起保护作用的是用户目录 ACL，而不是这个模式位。
+  - `pending-restart.json`：需要重启才生效的动作。
+  - `cache/catalog.json` 与 `cache/icons/*`：补全后的目录与下载的图标。
+  - `repo-cache/`：用于取单个插件目录的稀疏 git 检出。
+  - `backups/<pluginId>/<backupId>/`：`payload/`（插件目录副本，不含 `node_modules`）和
+    `meta.json`。
+- **`context.dataDir` 之外读写的文件：** 已装插件位于 `<pluginsDir>/<pluginId>/`。程序会读它的
+  `.minimax-plugin/plugin.json` 与 `miniapp/miniapp.json`，用于报告已装版本、区分升级与重装。安装、
+  更新、卸载、回滚随后会替换、删除或恢复这个目录 —— 只在上面说的显式确认之后，且总是先自动备份，用
+  目录重命名完成替换而不做原地改写（安装、更新、回滚会先在目标旁边暂存新内容）。同目录下临时的
+  `.miniapp-market-stage-*` 与 `.miniapp-market-old-*` 目录在结束后会被清理。需要说明的是，
+  `<pluginsDir>` 在 `context.dataDir` 之外，而宿主并未规定这一层布局，所以上面的解析顺序只是尽力
+  而为的推断；设置里会显示解析结果和它的来源，也能纠正。
+- **网络主机：** 默认是 `raw.githubusercontent.com`（目录表、清单、README、图标以及逐文件下载）、
+  `api.github.com`（API 兜底用的 REST 目录树）、`github.com`（git 远端），都指向
+  `MiniMax-AI/MiniMax-Code-MiniApps`。三者都可以在设置里改（`rawBaseUrl`、`apiBaseUrl`、
+  `gitCloneUrl`）。若填了 GitHub PAT，它只作为 bearer 令牌出现在 `api.github.com` 的目录树请求上，
+  逐文件下载只带 User-Agent。没有任何第三方统计、埋点或 CDN 资源 —— 页面只加载自己的 `index.html`、
+  `styles.css`、`app.js` 与 `i18n.js`，远端地址一律由你配置的基础地址拼出，绝不取自目录内容。
+- **启动的子进程：** 只会调用 `git`，通过 `execFile` 传参数组，`windowsHide: true`、
+  `GIT_TERMINAL_PROMPT=0`，从不经过 shell，命令行里也不会拼入用户输入：`git --version`
+  （探测可用性，5 秒）、`git clone --filter=blob:none --no-checkout --depth=1 --sparse
+  <gitCloneUrl> <repo-cache>`（180 秒）、`git -C <repo-cache> remote set-url origin
+  <gitCloneUrl>`、`git -C <repo-cache> fetch --depth=1 origin main`（120 秒）、`git -C <repo-cache>
+  sparse-checkout set --cone <plugins/author/id>`、`git -C <repo-cache> checkout -f FETCH_HEAD`
+  （首次 fetch 失败时用 `HEAD`）。git 不可用时走 HTTPS API 兜底；若把方式固定为 `git`，则直接以
+  `GIT_UNAVAILABLE` 失败，不会悄悄换路。
+- **浏览器存储：** 只有界面偏好，存在两个 `localStorage` 键里 —— `miniappMarket.view.v1`
+  （当前标签页、搜索词、分类与权限筛选）和 `miniappMarket.prefs.v1`（主题、语言，以及是否由你手动
+  指定），在 `visibilitychange` 变为隐藏时以及 `pagehide` 时写入。没有目录数据、没有插件数据、
+  没有令牌。
+
+## 已知限制
+
+- **必须重启**：安装、更新、卸载、回滚之后，插件要等 MiniMax Code 重启才会生效，因为宿主在启动时读
+  插件。页面会一直显示横幅，直到你重启或关闭它。
+- **Windows 文件占用：** 目标 MiniApp 正在 MiniMax Code 里打开时，替换或删除它的目录会失败，请求
+  返回 `409 PLUGIN_IN_USE`（提示先关闭该 MiniApp），原有内容保持不动。
+- `miniapp-market` 按设计不能安装、覆盖、卸载或回滚它自己。
+- 目录缓存 15 分钟，页面上的同步按钮会主动拉取最新一份。社区仓库不可达时会返回上一次缓存并带
+  `staleWarning`；完全没有缓存时目录请求以 `502` 失败。
+- API 兜底受 GitHub 未认证限流影响（`429 GITHUB_RATE_LIMITED`），在设置里填 PAT 可以提高额度。
+- 暂存包违反打包契约会被拒绝：最多 1024 个文件、单文件 16 MiB、合计 64 MiB、路径为可移植 ASCII、
+  无符号链接、两份清单 `schemaVersion` 为 1、`package.json` 的 `mcode.schemaVersion` 为 2，且
+  `plugin.json` 的 `name` 必须等于请求的插件 id。
+
+## 文件结构
+
+```text
+.minimax-plugin/plugin.json  插件清单（名称、版本、图标、分类、示例问法）
+package.json                 Mini App 声明（mcode.schemaVersion 2）
+miniapp/miniapp.json         载荷根目录、Node 入口、/market 路由、窗口尺寸、engines.mcode
+miniapp/client/              页面：index.html、assets/styles.css、assets/app.js、assets/i18n.js
+miniapp/client/client-api.ts 页面 API（window.miniapp）的类型声明，运行时不加载
+miniapp/node/server.mjs      Node 入口：start(context) -> { dispose }，静态页面与 /api 路由
+miniapp/node/config.mjs      设置、插件目录解析、原子写入
+miniapp/node/catalog-service.mjs  目录解析、权限风险、最低版本、README 小节
+miniapp/node/installer.mjs   稀疏检出与 API 下载、暂存、校验、替换、回滚
+miniapp/node/local-plugins.mjs    已装插件扫描、SemVer 比较、备份存储
+miniapp/node/http-utils.mjs  fetch 封装、URL 校验、JSON 响应
+miniapp/node/miniapp-api.ts  运行时上下文的类型声明（运行时不加载）
+tests/                       Node 内置测试套件（`catalog-parser`、`config-and-local`、`installer`、`server-http`）
+catalog.json                 上游目录生成器读取的条目
+icon.png                     插件图标
+```
+
+## 许可证
+
+[MIT](./LICENSE)

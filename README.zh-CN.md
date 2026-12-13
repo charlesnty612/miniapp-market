@@ -71,18 +71,19 @@ MiniApp 市场写入的插件目录按以下顺序解析：设置里的 `customP
 - **MiniMax Code 3.1.25，Windows 11**，Node.js 24.22.0，git 2.55.0.windows.3。
 - `miniapp/miniapp.json` 声明了 `"engines": { "mcode": ">=3.1.20" }`，而 `surface.window`
   （`1160×780`，最小 `720×520`）需要 3.1.2，因此这个包的下限是 3.1.20。
-- 上游契约校验：在 Node.js 24.22.0 下用 `MiniMax-AI/MiniMax-Code-MiniApps` 的
-  `scripts/validate.mjs` 校验本目录，除了 `LAYOUT_AUTHOR_NOT_LOWERCASE` 之外没有任何错误和警告。
-  这一条只是因为该目录是在 `plugins/<小写作者名>/` 之外被校验的；放进仓库的
-  `plugins/charlesnty612/miniapp-market/` 后即可通过。
+- 上游契约校验：在 `MiniMax-AI/MiniMax-Code-MiniApps` 仓库的
+  `plugins/charlesnty612/miniapp-market/` 路径下运行 `scripts/validate.mjs`（`npm run check`），
+  结果为 **0 错误、0 警告通过**。
 - 自动化测试套件（`npm test` -> `node --test tests/*.test.mjs`，在 Node.js 24.22.0 / Windows 11 上运行）：**共 30 个套件 211 项测试 —— 210 项通过、0 项失败、1 项跳过**（`validateStagedPackage` 的大小写冲突用例因本地 NTFS 不区分大小写而自动跳过）：
   - `tests/catalog-parser.test.mjs`（76 项）：目录表解析、中英合并、权限归一化与风险等级、最低版本推算、围栏代码块感知的 `Data & access` / `Tested environment` / `数据与访问` / `测试环境` 抽取及双语 `readme.sections`、缓存 TTL、离线回退、图标磁盘缓存。
   - `tests/client-helpers.test.mjs`（7 项）：零 DOM 前端权限解析及前后端风险等级一致性、中英文 i18n 键值对齐、轻应用无需重启提示文案、后端错误码文案完整性。
   - `tests/config-and-local.test.mjs`（66 项）：URL 校验、`fetchText` 字节上限与 BOM 剥离、请求体限制、原子写入、四级插件目录解析、设置脱敏、重启待办、SemVer 比较、已装插件扫描、备份创建/列表/裁剪/删除。
   - `tests/installer.test.mjs`（32 项）：暂存包校验、本地真实 `git` 稀疏检出（`--filter=blob:none --no-checkout --depth=1 --sparse`）、GitHub API 目录树 + raw 回退、限流与普通 403 区分映射、拒绝不可信目录 URL 覆盖、自我保护与并发锁（`409 MUTATION_BUSY`，含 `clearRepoCache`）。
   - `tests/server-http.test.mjs`（30 项）：回环 `start(context)` 完整 HTTP 往返，覆盖 `/market`、静态资源白名单（含 `permissions.js`）、`HEAD` 空响应体、`/api/bootstrap`、`/api/catalog`、`/api/plugin/:id`、`/api/install` 显式确认、更新 → 备份 → 回滚（`BACKUP_NOT_FOUND`）→ 卸载 → 删备份、令牌脱敏、清缓存、横幅关闭及 `dispose()` / `AbortSignal` 关闭。
-- **桌面端渲染尚未验证**：以上检查都在无界面环境下完成，在 MiniMax Code 3.1.25 桌面窗口里打开
-  `/market` 仍是需要人工确认的一步，本次没有做。
+- **桌面端人工实测（Windows 11，MiniMax Code 3.1.25）**：已在桌面端安装并打开 `/market`，实测通过
+  打开即实时拉取与「拉取最新源」手动同步、搜索与分类/权限筛选、中英文 README 及「数据与访问」摘要
+  渲染、安装确认流程，以及变更后顶部提示条跳转「轻应用」页面。
+- **未验证项**：macOS 桌面端渲染与本机安装/回滚流程尚未直接实测。
 
 ## 数据与权限
 

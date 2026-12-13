@@ -79,19 +79,21 @@ overrides the choice.
 - **MiniMax Code 3.1.25 on Windows 11**, with Node.js 24.22.0 and git 2.55.0.windows.3.
 - `miniapp/miniapp.json` declares `"engines": { "mcode": ">=3.1.20" }`, and `surface.window`
   (`1160×780`, minimum `720×520`) needs 3.1.2, so 3.1.20 is the package's floor.
-- Upstream contract validation: `scripts/validate.mjs` from `MiniMax-AI/MiniMax-Code-MiniApps`, run
-  against this directory under Node.js 24.22.0, reports no errors and no warnings except
-  `LAYOUT_AUTHOR_NOT_LOWERCASE`, which only appears because the folder is validated outside
-  `plugins/<lowercase-author>/`; at `plugins/charlesnty612/miniapp-market/` inside the repository
-  that check passes.
+- Upstream contract validation: `scripts/validate.mjs` (`npm run check`) from
+  `MiniMax-AI/MiniMax-Code-MiniApps`, run against `plugins/charlesnty612/miniapp-market/`, passes
+  with **0 errors and 0 warnings**.
 - Automated test suite (`npm test` -> `node --test tests/*.test.mjs`, run on Node.js 24.22.0 / Windows 11): **211 tests across 30 suites — 210 passed, 0 failed, 1 skipped** (`validateStagedPackage` case-collision test skipped on case-insensitive NTFS):
   - `tests/catalog-parser.test.mjs` (76 tests): catalog table parsing, bilingual merge, permission normalisation and risk tags, minimum-version computation, fence-aware `Data & access` / `Tested environment` / `数据与访问` / `测试环境` extraction and per-language `readme.sections`, cache TTL, offline fallback, icon disk cache.
   - `tests/client-helpers.test.mjs` (7 tests): zero-DOM client permission normalization and risk parity with the backend, `en` / `zh-Hans` i18n key parity, MiniApps immediate-effect notice copy, backend error copy completeness.
   - `tests/config-and-local.test.mjs` (66 tests): URL validation, `fetchText` byte limits and BOM handling, JSON body limits, atomic writes, 4-tier plugins-dir resolution, settings sanitization and token redaction, `pending-restart.json`, SemVer comparison, local plugin scan, backup creation/listing/pruning/deletion.
   - `tests/installer.test.mjs` (32 tests): staged-package validation, real `git` sparse-checkout (`--filter=blob:none --no-checkout --depth=1 --sparse`), GitHub API tree + raw fallback, rate-limit vs non-rate-limit 403 mapping, untrusted catalog URL rejection, self-protection, concurrency guard (`409 MUTATION_BUSY`) including `clearRepoCache`.
   - `tests/server-http.test.mjs` (30 tests): full loopback `start(context)` HTTP round trips across `/market`, allowlisted assets (including `permissions.js`), `HEAD` responses, `/api/bootstrap`, `/api/catalog`, `/api/plugin/:id`, `/api/install` confirmation, update -> backup -> rollback (`BACKUP_NOT_FOUND`) -> uninstall -> delete backup, settings/token scrubbing, cache clear, banner dismiss, and `dispose()` / `AbortSignal` shutdown.
-- Live desktop rendering is **pending**: these checks ran headless, so opening `/market` inside the
-  MiniMax Code 3.1.25 desktop window is still a manual step and was not verified here.
+- **Manual desktop verification (Windows 11, MiniMax Code 3.1.25)**: installed and opened `/market`
+  in the desktop client; verified live catalog sync on open and via **Sync Latest**, search and
+  category/permission filters, bilingual README & `Data & access` summary rendering, plugin install
+  flow, and the immediate-effect change-notice banner routing to the MiniApps page.
+- **Not verified**: macOS desktop rendering and install/rollback behavior on macOS have not been
+  tested directly.
 
 ## Data & access
 

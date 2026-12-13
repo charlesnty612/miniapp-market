@@ -666,12 +666,17 @@ async function togglePopout() {
 async function openPluginsPage() {
   const navigation = hostApi?.host?.navigation;
   if (!navigation?.open) {
-    toast(t('banner.noHostNav'), 'warn');
+    toast(t('banner.noHostNav'), 'info');
     return;
   }
   try {
-    await navigation.open({ id: 'plugins' });
+    await navigation.open({ id: 'miniapps' });
   } catch (error) {
+    const code = typeof error?.code === 'string' ? error.code : '';
+    if (code === 'UNSUPPORTED_TARGET' || code === 'TARGET_UNAVAILABLE' || code === 'INVALID_ARGUMENTS') {
+      toast(t('banner.noHostNav'), 'info');
+      return;
+    }
     toast(t('banner.openFailed'), 'error', errorDetail(error));
   }
 }
@@ -1928,11 +1933,24 @@ function buildMetaGrid(item) {
 
 function readmePayload() {
   const readme = state.detail?.readme || {};
+  const sections = readme.sections || {};
+  const zhSec = sections.zh || {};
+  const enSec = sections.en || {};
   return {
     zh: typeof readme.zh === 'string' ? readme.zh : '',
     en: typeof readme.en === 'string' ? readme.en : '',
     dataAccess: typeof readme.dataAndAccessSection === 'string' ? readme.dataAndAccessSection : '',
     testedEnv: typeof readme.testedEnvSection === 'string' ? readme.testedEnvSection : '',
+    sections: {
+      zh: {
+        dataAccess: typeof zhSec.dataAndAccess === 'string' ? zhSec.dataAndAccess : '',
+        testedEnv: typeof zhSec.testedEnv === 'string' ? zhSec.testedEnv : '',
+      },
+      en: {
+        dataAccess: typeof enSec.dataAndAccess === 'string' ? enSec.dataAndAccess : '',
+        testedEnv: typeof enSec.testedEnv === 'string' ? enSec.testedEnv : '',
+      },
+    },
   };
 }
 
@@ -1980,7 +1998,11 @@ function buildReadmeSection() {
     h('div', { class: 'readme-head' }, h('h3', { text: t('drawer.readmeTitle') }), tabs),
   );
 
-  if (payload.dataAccess.trim()) {
+  const activeSections = active === 'zh' ? payload.sections.zh : payload.sections.en;
+  const dataAccess = (activeSections.dataAccess || payload.dataAccess).trim();
+  const testedEnv = (activeSections.testedEnv || payload.testedEnv).trim();
+
+  if (dataAccess) {
     section.appendChild(
       h(
         'div',
@@ -1990,13 +2012,13 @@ function buildReadmeSection() {
           'div',
           { class: 'callout-body' },
           h('div', { class: 'callout-title', text: t('drawer.dataAccess') }),
-          h('div', { class: 'callout-text', text: payload.dataAccess.trim() }),
+          h('div', { class: 'callout-text' }, markdownNode(dataAccess)),
         ),
       ),
     );
   }
 
-  if (payload.testedEnv.trim()) {
+  if (testedEnv) {
     section.appendChild(
       h(
         'div',
@@ -2006,7 +2028,7 @@ function buildReadmeSection() {
           'div',
           { class: 'callout-body' },
           h('div', { class: 'callout-title', text: t('drawer.testedEnv') }),
-          h('div', { class: 'callout-text', text: payload.testedEnv.trim() }),
+          h('div', { class: 'callout-text' }, markdownNode(testedEnv)),
         ),
       ),
     );

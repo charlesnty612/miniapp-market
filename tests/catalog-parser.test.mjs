@@ -641,6 +641,53 @@ describe('extractMarkdownSection', () => {
     assert.equal(extractMarkdownSection('## A\r\n\r\nbody\r\n\r\n## B\r\n', 'A'), 'body');
   });
 
+  it('ignores level-2 headings inside fenced code blocks', () => {
+    const fenced = [
+      '## 数据与访问',
+      '',
+      '前文说明。',
+      '',
+      '```markdown',
+      '## Fake heading inside fence',
+      '```',
+      '',
+      '后文继续。',
+      '',
+      '## 已知限制',
+      '',
+      '其他内容。',
+    ].join('\n');
+    assert.equal(
+      extractMarkdownSection(fenced, '数据与访问'),
+      '前文说明。\n\n```markdown\n## Fake heading inside fence\n```\n\n后文继续。',
+    );
+    assert.equal(extractMarkdownSection(fenced, 'Fake heading inside fence'), null);
+  });
+
+  it('does not treat inline triple-backtick spans as unclosed fences and handles tilde fences', () => {
+    const inlineAndTilde = [
+      '## 数据与访问',
+      '',
+      '```inline```',
+      '',
+      '~~~text',
+      '## Fake tilde heading',
+      '~~~',
+      '',
+      '正常收尾。',
+      '',
+      '## 已知限制',
+      '',
+      '其他内容。',
+    ].join('\n');
+    assert.equal(
+      extractMarkdownSection(inlineAndTilde, '数据与访问'),
+      '```inline```\n\n~~~text\n## Fake tilde heading\n~~~\n\n正常收尾。',
+    );
+    assert.equal(extractMarkdownSection(inlineAndTilde, '已知限制'), '其他内容。');
+    assert.equal(extractMarkdownSection(inlineAndTilde, 'Fake tilde heading'), null);
+  });
+
   it('returns null when the section is absent or the input is unusable', () => {
     assert.equal(extractMarkdownSection(SECTION_MARKDOWN, 'Missing section'), null);
     assert.equal(extractMarkdownSection(SECTION_MARKDOWN, ''), null);
@@ -945,11 +992,92 @@ describe('createCatalogService', () => {
     assert.equal(detail.readme.en, PLUGIN_README_EN);
     assert.equal(detail.readme.dataAndAccessSection, '只读取本地任务文件。');
     assert.equal(detail.readme.testedEnvSection, '- macOS 15\n- Windows 11');
+    assert.deepEqual(detail.readme.sections, {
+      zh: { dataAndAccess: '只读取本地任务文件。', testedEnv: null },
+      en: { dataAndAccess: 'Reads local task files only.', testedEnv: '- macOS 15\n- Windows 11' },
+    });
 
     assert.deepEqual(
       detail.permissions.map((entry) => entry.id),
       ['device:notifications', 'host:navigation.read'],
     );
+  });
+
+  it('getPluginDetail matches 数据与访问 / 测试环境 headings and exposes per-language sections', async () => {
+    const zhReadme = [
+      '# 抖音直播控制台',
+      '',
+      '## 测试环境',
+      '',
+      '- Windows 11（x64）',
+      '',
+      '## 数据与访问',
+      '',
+      '### 文件',
+      '',
+      '仅写入插件数据目录。',
+    ].join('\n');
+    const enReadme = [
+      '# Douyin Live Control',
+      '',
+      '## Tested environment',
+      '',
+      '- Windows 11 (x64)',
+      '',
+      '## Data & access',
+      '',
+      '### Files',
+      '',
+      'Writes to plugin data directory only.',
+    ].join('\n');
+
+    const routes = defaultRoutes();
+    routes.set(`${PLUGIN_URL}/README.zh-CN.md`, () => textResponse(zhReadme));
+    routes.set(`${PLUGIN_URL}/README.md`, () => textResponse(enReadme));
+    const { service } = await setupService({ routes });
+    await service.getCatalog();
+
+    const detail = await service.getPluginDetail('weekly-planner');
+    assert.equal(detail.readme.dataAndAccessSection, '### 文件\n\n仅写入插件数据目录。');
+    assert.equal(detail.readme.testedEnvSection, '- Windows 11（x64）');
+    assert.deepEqual(detail.readme.sections, {
+      zh: {
+        dataAndAccess: '### 文件\n\n仅写入插件数据目录。',
+        testedEnv: '- Windows 11（x64）',
+      },
+      en: {
+        dataAndAccess: '### Files\n\nWrites to plugin data directory only.',
+        testedEnv: '- Windows 11 (x64)',
+      },
+    });
+  });
+
+  it('getPluginDetail matches English plural Tested environments and Data and access headings', async () => {
+    const enReadme = [
+      '# Demo App',
+      '',
+      '## Tested environments',
+      '',
+      '- macOS 15',
+      '',
+      '## Data and access',
+      '',
+      'Local only.',
+    ].join('\n');
+
+    const routes = defaultRoutes();
+    routes.set(`${PLUGIN_URL}/README.zh-CN.md`, () => textResponse('', { status: 404 }));
+    routes.set(`${PLUGIN_URL}/README.md`, () => textResponse(enReadme));
+    const { service } = await setupService({ routes });
+    await service.getCatalog();
+
+    const detail = await service.getPluginDetail('weekly-planner');
+    assert.equal(detail.readme.dataAndAccessSection, 'Local only.');
+    assert.equal(detail.readme.testedEnvSection, '- macOS 15');
+    assert.deepEqual(detail.readme.sections, {
+      zh: { dataAndAccess: null, testedEnv: null },
+      en: { dataAndAccess: 'Local only.', testedEnv: '- macOS 15' },
+    });
   });
 
   it('getPluginDetail rejects unknown ids and ungated plugin ids', async () => {

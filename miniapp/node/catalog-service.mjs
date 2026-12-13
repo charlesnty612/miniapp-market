@@ -35,10 +35,34 @@ const MINIAPP_MANIFEST_PATH = 'miniapp/miniapp.json';
 const DEFAULT_ZH_README = 'README.zh-CN.md';
 const DEFAULT_EN_README = 'README.md';
 
-const ZH_DATA_SECTIONS = ['数据与权限', '隐私与数据安全', 'Data & access'];
-const EN_DATA_SECTIONS = ['Data & access'];
-const ZH_TESTED_SECTIONS = ['测试环境'];
-const EN_TESTED_SECTIONS = ['Tested environment'];
+const ZH_DATA_SECTIONS = [
+  '数据与访问',
+  '数据与权限',
+  '数据与访问范围',
+  '数据访问范围',
+  '隐私与数据安全',
+  '数据与统计口径',
+  '数据、权限和许可证',
+  '数据源与缓存',
+  'Data & access',
+];
+const EN_DATA_SECTIONS = [
+  'Data & access',
+  'Data and access',
+  'Data & permissions',
+  'Data access and counting',
+  'Data sources & caching',
+];
+const ZH_TESTED_SECTIONS = [
+  '测试环境',
+  '已验证环境',
+  '实测环境',
+  '已测试环境',
+  '验证环境',
+  'Test 环境',
+  'Tested environment',
+];
+const EN_TESTED_SECTIONS = ['Tested environment', 'Tested environments', 'Verified environment'];
 
 const MAX_MARKDOWN_BYTES = 4 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 1024 * 1024;
@@ -505,9 +529,28 @@ export function extractMarkdownSection(markdown, headingText) {
   if (!wanted) return null;
 
   const lines = markdown.split(/\r?\n/);
+  let fence = null;
+  const updateFence = (line) => {
+    const trimmed = line.trim();
+    const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed);
+    if (!fenceMatch) return;
+    const marker = fenceMatch[1][0];
+    const length = fenceMatch[1].length;
+    if (!fence) {
+      if (marker === '`' && trimmed.slice(length).includes('`')) return;
+      fence = { marker, length };
+    } else if (fence.marker === marker && length >= fence.length && trimmed.slice(length).trim() === '') {
+      fence = null;
+    }
+  };
+
   let bodyStart = -1;
   for (let index = 0; index < lines.length; index += 1) {
-    const match = /^##\s+(.*)$/.exec(lines[index]);
+    const line = lines[index];
+    const wasInFence = fence !== null;
+    updateFence(line);
+    if (wasInFence || fence !== null) continue;
+    const match = /^##\s+(.*)$/.exec(line);
     if (match && match[1].trim().replace(/\s+#+\s*$/, '').toLowerCase() === wanted) {
       bodyStart = index + 1;
       break;
@@ -515,9 +558,14 @@ export function extractMarkdownSection(markdown, headingText) {
   }
   if (bodyStart < 0) return null;
 
+  fence = null;
   let bodyEnd = lines.length;
   for (let index = bodyStart; index < lines.length; index += 1) {
-    if (/^##\s/.test(lines[index])) {
+    const line = lines[index];
+    const wasInFence = fence !== null;
+    updateFence(line);
+    if (wasInFence || fence !== null) continue;
+    if (/^##\s/.test(line)) {
       bodyEnd = index;
       break;
     }
@@ -929,10 +977,13 @@ export function createCatalogService({ dataDir, configStore, logger, fetchImpl =
       readTextOrNull(`${repoUrl}/${enName}`, signal),
     ]);
 
-    const dataAndAccessSection =
-      firstSection(zh, ZH_DATA_SECTIONS) ?? firstSection(en, EN_DATA_SECTIONS);
-    const testedEnvSection =
-      firstSection(en, EN_TESTED_SECTIONS) ?? firstSection(zh, ZH_TESTED_SECTIONS);
+    const zhDataAndAccess = firstSection(zh, ZH_DATA_SECTIONS);
+    const enDataAndAccess = firstSection(en, EN_DATA_SECTIONS);
+    const zhTestedEnv = firstSection(zh, ZH_TESTED_SECTIONS);
+    const enTestedEnv = firstSection(en, EN_TESTED_SECTIONS);
+
+    const dataAndAccessSection = zhDataAndAccess ?? enDataAndAccess;
+    const testedEnvSection = zhTestedEnv ?? enTestedEnv;
 
     return {
       item,
@@ -948,7 +999,16 @@ export function createCatalogService({ dataDir, configStore, logger, fetchImpl =
       },
       permissions: Array.isArray(item.permissions) ? item.permissions : normalizePermissions(miniappManifest),
       minHostVersion: item.minHostVersion ?? computeMinHostVersion(miniappManifest, manifest),
-      readme: { zh, en, dataAndAccessSection, testedEnvSection },
+      readme: {
+        zh,
+        en,
+        dataAndAccessSection,
+        testedEnvSection,
+        sections: {
+          zh: { dataAndAccess: zhDataAndAccess, testedEnv: zhTestedEnv },
+          en: { dataAndAccess: enDataAndAccess, testedEnv: enTestedEnv },
+        },
+      },
     };
   }
 

@@ -632,7 +632,17 @@ describe('MiniApp Market HTTP server', () => {
       assert.equal(body.readme.zh, ZH_PLUGIN_README);
       assert.equal(body.readme.en, EN_PLUGIN_README);
       assert.equal(body.readme.dataAndAccessSection, '本应用只在本机读取摄像头画面，不做上传。');
-      assert.equal(body.readme.testedEnvSection, '- macOS 15\n- Windows 11');
+      assert.equal(body.readme.testedEnvSection, 'macOS 15 / Windows 11');
+      assert.deepEqual(body.readme.sections, {
+        zh: {
+          dataAndAccess: '本应用只在本机读取摄像头画面，不做上传。',
+          testedEnv: 'macOS 15 / Windows 11',
+        },
+        en: {
+          dataAndAccess: 'Everything stays on the device.',
+          testedEnv: '- macOS 15\n- Windows 11',
+        },
+      });
     });
 
     it('rejects unknown and malformed plugin ids', async () => {

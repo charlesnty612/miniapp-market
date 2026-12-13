@@ -46,7 +46,7 @@ const en = {
   'btn.languageTitle': 'Switch between Chinese and English',
   'btn.theme': 'Switch theme',
   'btn.themeTitle': 'Switch between light and dark',
-  'btn.openPlugins': 'Open Plugins Page',
+  'btn.openPlugins': 'Open MiniApps Page',
   'btn.dismiss': 'Dismiss',
   'btn.close': 'Close',
   'btn.cancel': 'Cancel',
@@ -59,15 +59,15 @@ const en = {
 
   'tabs.ariaLabel': 'Market sections',
 
-  // ---- restart banner ----
-  'banner.title': 'Restart required',
+  // ---- change notice banner ----
+  'banner.title': 'MiniApps updated',
   'banner.body':
-    'MiniMax Code must be restarted before installed, updated, uninstalled or rolled-back plugins take effect. Your files are already on disk — the app just has to load them again.',
-  'banner.pending': '{count} pending change',
-  'banner.pendingPlural': '{count} pending changes',
+    'Changes are saved locally and take effect immediately without restarting MiniMax Code. Open the MiniApps page to use them (if an updated MiniApp is currently open, reopen it to load the new version).',
+  'banner.pending': '{count} recent change',
+  'banner.pendingPlural': '{count} recent changes',
   'banner.dismissed': 'Banner hidden until the next change',
-  'banner.noHostNav': 'This Host cannot open the Plugins page from here',
-  'banner.openFailed': 'Could not open the Plugins page',
+  'banner.noHostNav': 'Open the MiniApps page from the MiniMax Code sidebar to view your changes',
+  'banner.openFailed': 'Could not open the MiniApps page',
 
   // ---- tabs ----
   'tab.discover': 'Discover',
@@ -226,7 +226,7 @@ const en = {
   'toast.cacheCleared': 'Catalog and icon cache cleared',
   'toast.synced': 'Catalog synced',
   'toast.busy': 'Another action is still running',
-  'toast.restartNeeded': 'Restart MiniMax Code for this change to take effect',
+  'toast.restartNeeded': 'Changes are live — open the MiniApps page to view them',
   'toast.loadedFromCache': 'Registry unreachable — showing the cached catalog',
   'toast.backupSafety': 'Safety backup {id} created',
   'toast.tokenCleared': 'Saved GitHub token cleared',
@@ -381,7 +381,7 @@ const zhHans = {
   'btn.languageTitle': '在中文与英文之间切换',
   'btn.theme': '切换主题',
   'btn.themeTitle': '在浅色与深色之间切换',
-  'btn.openPlugins': '打开插件页面',
+  'btn.openPlugins': '打开轻应用页面',
   'btn.dismiss': '忽略',
   'btn.close': '关闭',
   'btn.cancel': '取消',
@@ -394,15 +394,15 @@ const zhHans = {
 
   'tabs.ariaLabel': '市场分区',
 
-  // ---- restart banner ----
-  'banner.title': '需要重启',
+  // ---- change notice banner ----
+  'banner.title': '轻应用已更新',
   'banner.body':
-    '已安装、已更新、已卸载或已回滚的插件，需要重启 MiniMax Code 后才会生效。文件已经在磁盘上，只是应用需要重新加载。',
-  'banner.pending': '{count} 项待生效',
-  'banner.pendingPlural': '{count} 项待生效',
+    '安装、更新、卸载或回滚已立即生效，无需重启 MiniMax Code。请前往「轻应用」页面查看和使用（若该轻应用正在运行，重新打开即可加载新版本）。',
+  'banner.pending': '{count} 项变更',
+  'banner.pendingPlural': '{count} 项变更',
   'banner.dismissed': '本次变更期间不再提示',
-  'banner.noHostNav': '当前宿主无法从这里打开插件页面',
-  'banner.openFailed': '打开插件页面失败',
+  'banner.noHostNav': '请点击 MiniMax Code 左侧「轻应用」页面查看变更',
+  'banner.openFailed': '打开轻应用页面失败',
 
   // ---- tabs ----
   'tab.discover': '发现',
@@ -560,7 +560,7 @@ const zhHans = {
   'toast.cacheCleared': '目录与图标缓存已清空',
   'toast.synced': '目录已同步',
   'toast.busy': '还有操作正在进行',
-  'toast.restartNeeded': '重启 MiniMax Code 后本次变更才会生效',
+  'toast.restartNeeded': '变更已生效，可在「轻应用」页面查看（无需重启）',
   'toast.loadedFromCache': '插件源不可达，正在显示缓存目录',
   'toast.backupSafety': '已创建安全备份 {id}',
   'toast.tokenCleared': '已清除保存的 GitHub Token',

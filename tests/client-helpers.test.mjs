@@ -99,4 +99,13 @@ describe('client i18n dictionaries', () => {
     const text = enTranslator.t('drawer.readmeMissingZh');
     assert.equal(/[\u4e00-\u9fff]/.test(text), false, `unexpected Chinese characters in: ${text}`);
   });
+
+  it('directs users to the MiniApps page without falsely requiring a restart', () => {
+    assert.match(DICT['zh-Hans']['btn.openPlugins'], /轻应用/);
+    assert.match(DICT['zh-Hans']['banner.body'], /无需重启/);
+    assert.doesNotMatch(DICT['zh-Hans']['banner.title'], /需要重启/);
+    assert.match(DICT.en['btn.openPlugins'], /MiniApps/);
+    assert.match(DICT.en['banner.body'], /without restarting/i);
+    assert.doesNotMatch(DICT.en['banner.title'], /Restart required/i);
+  });
 });

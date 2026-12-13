@@ -515,7 +515,7 @@ kbd {
   }
 }
 
-/* ---------- Restart banner ---------- */
+/* ---------- Change notice banner ---------- */
 
 .banner {
   display: flex;
@@ -558,7 +558,7 @@ kbd {
   padding: 0 6px;
   border-radius: var(--r-full);
   background: var(--green);
-  color: #ffffff;
+  color: var(--on-accent);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.01em;

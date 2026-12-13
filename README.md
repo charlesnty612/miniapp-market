@@ -23,10 +23,7 @@ plugins on your machine. Ask the Agent to open "MiniApp Market" and the page ope
 - **Shows what a plugin asks for before installing it.** The detail drawer lists every declared
   permission with a risk tag (high / medium / low), the minimum MiniMax Code version the package
   implies, the bundled capability counts (Skills, MCP servers, Agents, apps, hooks, Host bindings),
-  and the plugin's own README in Chinese or English. The `Data & access` section of that README (the
-  Chinese headings `数据与权限` and `隐私与数据安全` are recognised too) is pulled out of the text and
-  repeated as a highlighted callout above it, and `Tested environment` is shown the same way, so the
-  access disclosure is what you read first.
+  and the plugin's own README in Chinese or English. The `Data & access` section of that README (along with aliases such as `数据与访问`, `数据与权限`, and `隐私与数据安全`) is pulled out of the text and repeated as a highlighted callout above it, and `Tested environment` / `测试环境` is shown the same way. Both callouts switch language with the active Chinese/English README tab and render Markdown cleanly, so the access disclosure is what you read first.
 - **Downloads one plugin directory instead of the whole repository.** With git available it runs a
   blobless, single-commit, no-checkout sparse clone into `context.dataDir/repo-cache`, points
   `sparse-checkout` at `plugins/<author>/<plugin-id>` alone, checks that path out, and copies just
@@ -39,12 +36,14 @@ plugins on your machine. Ask the Agent to open "MiniApp Market" and the page ope
   writes a backup to `context.dataDir/backups/<pluginId>/<backupId>/` (`payload/` plus `meta.json`),
   and rollback restores one of those backups — taking a safety backup of the current install first.
   The number of backups kept per plugin is configurable (1–20, default 5).
-- **Protects itself and reminds you to restart.** `miniapp-market` refuses to install, overwrite,
-  uninstall or roll back itself (`403 SELF_PROTECTED`), and every mutation records a pending restart
-  in `context.dataDir/pending-restart.json` so the page can show the "restart MiniMax Code" banner
-  until you dismiss it. Confirmation is explicit on the server side: a request without
-  `confirmPermissions: true` cannot install, one without `confirm: true` cannot uninstall, and a
-  rollback has to name a concrete `backupId`.
+- **Protects itself and tracks recent changes.** `miniapp-market` refuses to install, overwrite,
+  uninstall or roll back itself (`403 SELF_PROTECTED`), and every mutation records an entry in
+  `context.dataDir/pending-restart.json` (filename kept for API compatibility) so the page can show a
+  dismissible change-notice banner directing you to the MiniApps page — changes are saved locally
+  and take effect immediately without restarting MiniMax Code (if an updated MiniApp is currently
+  open, reopen it to load the new version). Confirmation is explicit on the server side: a request
+  without `confirmPermissions: true` cannot install, one without `confirm: true` cannot uninstall,
+  and a rollback has to name a concrete `backupId`.
 
 Everything happens on one page at `/market`: **Discover** (the community catalog, with search,
 category and permission filters), **Installed** (what is on disk, including plugins the catalog no
@@ -56,7 +55,7 @@ stored backup, with restore and delete).
 1. Copy the `miniapp-market/` directory — including the hidden `.minimax-plugin/` — into the MiniMax
    Code plugins directory as `miniapp-market/`, e.g. `~/.minimax/plugins/miniapp-market/`.
    (Or in MiniMax Code 3.1.11+, click **Create → Mini App → Import from Git repository** and paste `https://github.com/charlesnty612/miniapp-market`.)
-2. Restart MiniMax Code so the Host picks the plugin up.
+2. Open the **MiniApps** page in MiniMax Code to use it (on older MiniMax Code versions, restart MiniMax Code if the newly copied plugin does not appear immediately).
 3. Ask the Agent to open "MiniApp Market" (or "打开 MiniApp 市场").
 
 The plugins directory MiniApp Market writes to is resolved in this order: the `customPluginsDir`
@@ -73,7 +72,7 @@ overrides the choice.
 3. The installer downloads into `<pluginsDir>/.miniapp-market-stage-<pluginId>-<random>/`, validates
    it (manifests, UTF-8, portable paths, no symlinks, at most 1024 files / 16 MiB per file / 64 MiB
    total), backs up the current install when there is one, and swaps directories with renames.
-4. The result reports `restartRequired: true`, and the banner stays until you dismiss it or restart.
+4. The result reports `restartRequired: true` (kept for API compatibility), and the dismissible change-notice banner points you to the MiniApps page — changes take effect immediately without restarting MiniMax Code (reopen the MiniApp if it is currently open).
 
 ## Tested environment
 
@@ -85,9 +84,9 @@ overrides the choice.
   `LAYOUT_AUTHOR_NOT_LOWERCASE`, which only appears because the folder is validated outside
   `plugins/<lowercase-author>/`; at `plugins/charlesnty612/miniapp-market/` inside the repository
   that check passes.
-- Automated test suite (`npm test` -> `node --test tests/*.test.mjs`, run on Node.js 24.22.0 / Windows 11): **206 tests across 30 suites — 205 passed, 0 failed, 1 skipped** (`validateStagedPackage` case-collision test skipped on case-insensitive NTFS):
-  - `tests/catalog-parser.test.mjs` (72 tests): catalog table parsing, bilingual merge, permission normalisation and risk tags, minimum-version computation, `Data & access` / `Tested environment` extraction, cache TTL, offline fallback, icon disk cache.
-  - `tests/client-helpers.test.mjs` (6 tests): zero-DOM client permission normalization and risk parity with the backend, `en` / `zh-Hans` i18n key parity, backend error copy completeness.
+- Automated test suite (`npm test` -> `node --test tests/*.test.mjs`, run on Node.js 24.22.0 / Windows 11): **211 tests across 30 suites — 210 passed, 0 failed, 1 skipped** (`validateStagedPackage` case-collision test skipped on case-insensitive NTFS):
+  - `tests/catalog-parser.test.mjs` (76 tests): catalog table parsing, bilingual merge, permission normalisation and risk tags, minimum-version computation, fence-aware `Data & access` / `Tested environment` / `数据与访问` / `测试环境` extraction and per-language `readme.sections`, cache TTL, offline fallback, icon disk cache.
+  - `tests/client-helpers.test.mjs` (7 tests): zero-DOM client permission normalization and risk parity with the backend, `en` / `zh-Hans` i18n key parity, MiniApps immediate-effect notice copy, backend error copy completeness.
   - `tests/config-and-local.test.mjs` (66 tests): URL validation, `fetchText` byte limits and BOM handling, JSON body limits, atomic writes, 4-tier plugins-dir resolution, settings sanitization and token redaction, `pending-restart.json`, SemVer comparison, local plugin scan, backup creation/listing/pruning/deletion.
   - `tests/installer.test.mjs` (32 tests): staged-package validation, real `git` sparse-checkout (`--filter=blob:none --no-checkout --depth=1 --sparse`), GitHub API tree + raw fallback, rate-limit vs non-rate-limit 403 mapping, untrusted catalog URL rejection, self-protection, concurrency guard (`409 MUTATION_BUSY`) including `clearRepoCache`.
   - `tests/server-http.test.mjs` (30 tests): full loopback `start(context)` HTTP round trips across `/market`, allowlisted assets (including `permissions.js`), `HEAD` responses, `/api/bootstrap`, `/api/catalog`, `/api/plugin/:id`, `/api/install` confirmation, update -> backup -> rollback (`BACKUP_NOT_FOUND`) -> uninstall -> delete backup, settings/token scrubbing, cache clear, banner dismiss, and `dispose()` / `AbortSignal` shutdown.
@@ -101,7 +100,9 @@ overrides the choice.
   observe your conversations, does not call MCP or Connector tools, does not use the microphone,
   camera or notifications, and does not read which Host view you are on. The page uses only
   `window.miniapp.host.ui` to follow the Host theme and language,
-  `window.miniapp.host.navigation.open({ id: 'plugins' })` on a button click, and the optional
+  `window.miniapp.host.navigation.open({ id: 'miniapps' })` on a button click (gracefully falling back to
+  an informational toast directing the user to the MiniMax Code sidebar if the Host returns
+  `UNSUPPORTED_TARGET` / `TARGET_UNAVAILABLE` / `INVALID_ARGUMENTS`), and the optional
   `window.miniapp.window` handle to pop the page into its own window or dock it back.
 - **Files read and written inside `context.dataDir`:**
   - `settings.json` (written with mode `0o600`): download method, backup count, the three base URLs,
@@ -109,7 +110,8 @@ overrides the choice.
     returns the token — only `hasGithubToken` — and every error message leaving the server is scrubbed
     of it. On Windows the OS keeps POSIX mode bits advisory (a `stat` of the file reports `0o666`), so
     treat the user-profile ACL, not the mode, as the real protection there.
-  - `pending-restart.json`: the actions that need a restart before they take effect.
+  - `pending-restart.json`: recent install/update/uninstall/rollback actions tracked for the dismissible
+    change-notice banner (filename kept for backward compatibility).
   - `cache/catalog.json` and `cache/icons/*`: the hydrated catalog and downloaded icons.
   - `repo-cache/`: the sparse git checkout used to fetch one plugin directory.
   - `backups/<pluginId>/<backupId>/`: `payload/` (a copy of the plugin directory, without
@@ -149,8 +151,10 @@ overrides the choice.
 
 ## Limitations
 
-- **A restart is required** before installed, updated, removed or rolled back plugins load: MiniMax
-  Code reads plugins at startup. The page keeps a banner until you restart or dismiss it.
+- **Reopening active MiniApps:** changes written to `<pluginsDir>` take effect immediately without
+  restarting MiniMax Code, though an already-open MiniApp should be reopened to load an updated
+  version (and older MiniMax Code builds may still require a restart for newly copied plugins). The
+  page keeps a dismissible change-notice banner until you dismiss it.
 - **Windows file locks:** replacing or removing a plugin directory fails while that MiniApp is open
   in MiniMax Code. The request comes back as `409 PLUGIN_IN_USE` ("close the MiniApp in MiniMax Code
   first"), and the previous content stays in place.

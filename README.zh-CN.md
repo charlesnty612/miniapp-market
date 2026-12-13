@@ -19,9 +19,10 @@ MiniApp，在安装前把每个插件要什么权限、需要多新的客户端�
   缓存在 `context.dataDir/cache/icons/`。
 - **安装前先看清它要什么。** 详情抽屉会列出插件声明的每一项权限并标注风险等级（高 / 中 / 低）、
   根据清单推算出的最低 MiniMax Code 版本、自带能力的数量（Skills、MCP 服务、Agent、应用、钩子、
-  Host 绑定），以及插件自己的中英文 README。README 里的 `数据与权限` 小节（`隐私与数据安全` 与英文
-  标题 `Data & access` 同样识别）会被单独抽出来，作为高亮提示重复在正文之前；`测试环境` 也同样
-  展示，这样最先读到的就是数据与访问说明。
+  Host 绑定），以及插件自己的中英文 README。README 里的 `数据与访问` 小节（同时也识别 `数据与权限`、
+  `隐私与数据安全` 与英文标题 `Data & access` 等常见别名）会被单独抽出来，作为高亮提示重复在正文
+  之前；`测试环境` / `Tested environment` 也同样展示。两个摘要卡片会随当前选中的中英文 README 标签
+  同步切换语言并渲染为 Markdown，让你最先读到的就是数据与访问说明。
 - **只下载一个插件目录，而不是整仓库。** 有 git 时，它在 `context.dataDir/repo-cache` 里做一次
   不要 blob、只要 1 层历史、不检出工作区的稀疏克隆，把 `sparse-checkout` 只指向
   `plugins/<author>/<plugin-id>`，检出该路径后仅复制这一个目录。git 不可用或下载失败时，同一次安装
@@ -31,11 +32,12 @@ MiniApp，在安装前把每个插件要什么权限、需要多新的客户端�
   则是先备份、把目录改名挪开再删除。任何会替换或删除已装插件的操作，都会先把现状备份到
   `context.dataDir/backups/<pluginId>/<backupId>/`（`payload/` 加 `meta.json`）。回滚就是恢复其中
   一份备份，恢复前还会为当前安装再存一份安全备份。每个插件保留的备份数可配置（1–20，默认 5）。
-- **保护自己，并提醒重启。** `miniapp-market` 拒绝安装、覆盖、卸载或回滚它自己
-  （`403 SELF_PROTECTED`）；每次改动都会在 `context.dataDir/pending-restart.json` 记一条待重启动作，
-  页面据此显示「重启 MiniMax Code」横幅，直到你重启或手动关闭。服务端要求显式确认：不带
-  `confirmPermissions: true` 不能安装，不带 `confirm: true` 不能卸载，回滚则必须指定具体的
-  `backupId`。
+- **保护自己，并提示即时生效变更。** `miniapp-market` 拒绝安装、覆盖、卸载或回滚它自己
+  （`403 SELF_PROTECTED`）；每次改动都会在 `context.dataDir/pending-restart.json`（文件名保留以保持
+  接口兼容）记一条近期变更，页面据此显示可手动关闭的「轻应用已更新」提示条 —— 变更已即时保存并
+  立即生效，无需重启 MiniMax Code（若被更新的轻应用正在运行，重新打开即可加载新版本），并引导你
+  前往「轻应用」页面。服务端要求显式确认：不带 `confirmPermissions: true` 不能安装，不带
+  `confirm: true` 不能卸载，回滚则必须指定具体的 `backupId`。
 
 所有内容都在 `/market` 这一个页面上：**发现**（完整社区目录，支持搜索、分类与权限筛选）、
 **已安装**（本机实际存在的插件，包括目录里已不再列出的）、**可更新**（已装版本落后于目录的）、
@@ -46,7 +48,7 @@ MiniApp，在安装前把每个插件要什么权限、需要多新的客户端�
 1. 把 `miniapp-market/` 整个目录（包括隐藏的 `.minimax-plugin/`）复制到 MiniMax Code 的插件目录，
    目录名保持 `miniapp-market`，例如 `~/.minimax/plugins/miniapp-market/`。
    （或在 MiniMax Code 3.1.11+ 的插件页点击 **创建 → Mini App → 从 Git 仓库导入**，直接粘贴 `https://github.com/charlesnty612/miniapp-market`。）
-2. 重启 MiniMax Code，让宿主重新加载插件。
+2. 打开 MiniMax Code 左侧「轻应用」页面即可使用（较旧版本的 MiniMax Code 若未立即识别手动复制的插件，可重启一次客户端）。
 3. 对 Agent 说「打开 MiniApp 市场」（或 "Open MiniApp Market"）。
 
 MiniApp 市场写入的插件目录按以下顺序解析：设置里的 `customPluginsDir`、宿主围绕 `pluginRoot` 的
@@ -62,7 +64,7 @@ MiniApp 市场写入的插件目录按以下顺序解析：设置里的 `customP
 3. 安装器下载到 `<pluginsDir>/.miniapp-market-stage-<pluginId>-<随机串>/`，校验清单、UTF-8、可移植
    路径、无符号链接，以及最多 1024 个文件 / 单文件 16 MiB / 合计 64 MiB 的上限；已有安装则先备份，
    再用重命名换目录。
-4. 结果返回 `restartRequired: true`，横幅一直保留到你重启或关闭。
+4. 结果返回 `restartRequired: true`（保留用于兼容旧接口），顶部绿色提示条会保留到你手动关闭，提示变更已立即生效、无需重启并可前往「轻应用」页面（运行中的轻应用重新打开即可加载新版本）。
 
 ## 测试环境
 
@@ -73,9 +75,9 @@ MiniApp 市场写入的插件目录按以下顺序解析：设置里的 `customP
   `scripts/validate.mjs` 校验本目录，除了 `LAYOUT_AUTHOR_NOT_LOWERCASE` 之外没有任何错误和警告。
   这一条只是因为该目录是在 `plugins/<小写作者名>/` 之外被校验的；放进仓库的
   `plugins/charlesnty612/miniapp-market/` 后即可通过。
-- 自动化测试套件（`npm test` -> `node --test tests/*.test.mjs`，在 Node.js 24.22.0 / Windows 11 上运行）：**共 30 个套件 206 项测试 —— 205 项通过、0 项失败、1 项跳过**（`validateStagedPackage` 的大小写冲突用例因本地 NTFS 不区分大小写而自动跳过）：
-  - `tests/catalog-parser.test.mjs`（72 项）：目录表解析、中英合并、权限归一化与风险等级、最低版本推算、`Data & access` / `Tested environment` 抽取、缓存 TTL、离线回退、图标磁盘缓存。
-  - `tests/client-helpers.test.mjs`（6 项）：零 DOM 前端权限解析及前后端风险等级一致性、中英文 i18n 键值对齐、后端错误码文案完整性。
+- 自动化测试套件（`npm test` -> `node --test tests/*.test.mjs`，在 Node.js 24.22.0 / Windows 11 上运行）：**共 30 个套件 211 项测试 —— 210 项通过、0 项失败、1 项跳过**（`validateStagedPackage` 的大小写冲突用例因本地 NTFS 不区分大小写而自动跳过）：
+  - `tests/catalog-parser.test.mjs`（76 项）：目录表解析、中英合并、权限归一化与风险等级、最低版本推算、围栏代码块感知的 `Data & access` / `Tested environment` / `数据与访问` / `测试环境` 抽取及双语 `readme.sections`、缓存 TTL、离线回退、图标磁盘缓存。
+  - `tests/client-helpers.test.mjs`（7 项）：零 DOM 前端权限解析及前后端风险等级一致性、中英文 i18n 键值对齐、轻应用无需重启提示文案、后端错误码文案完整性。
   - `tests/config-and-local.test.mjs`（66 项）：URL 校验、`fetchText` 字节上限与 BOM 剥离、请求体限制、原子写入、四级插件目录解析、设置脱敏、重启待办、SemVer 比较、已装插件扫描、备份创建/列表/裁剪/删除。
   - `tests/installer.test.mjs`（32 项）：暂存包校验、本地真实 `git` 稀疏检出（`--filter=blob:none --no-checkout --depth=1 --sparse`）、GitHub API 目录树 + raw 回退、限流与普通 403 区分映射、拒绝不可信目录 URL 覆盖、自我保护与并发锁（`409 MUTATION_BUSY`，含 `clearRepoCache`）。
   - `tests/server-http.test.mjs`（30 项）：回环 `start(context)` 完整 HTTP 往返，覆盖 `/market`、静态资源白名单（含 `permissions.js`）、`HEAD` 空响应体、`/api/bootstrap`、`/api/catalog`、`/api/plugin/:id`、`/api/install` 显式确认、更新 → 备份 → 回滚（`BACKUP_NOT_FOUND`）→ 卸载 → 删备份、令牌脱敏、清缓存、横幅关闭及 `dispose()` / `AbortSignal` 关闭。
@@ -87,15 +89,16 @@ MiniApp 市场写入的插件目录按以下顺序解析：设置里的 `customP
 - **声明的宿主权限：无。** `miniapp/miniapp.json` 既没有 `permissions`，也没有任何旧版 `*Access`
   字段。因此本 Mini App 不运行 Agent 回合、不读取也不监听你的会话、不调用 MCP 或 Connector 工具、
   不使用麦克风 / 摄像头 / 通知、也不读取你当前位于宿主的哪个界面。页面只用到
-  `window.miniapp.host.ui` 跟随宿主主题与语言、点击按钮时调用
-  `window.miniapp.host.navigation.open({ id: 'plugins' })`、以及可选的 `window.miniapp.window`
-  把页面弹出为独立窗口或收回面板。
+  `window.miniapp.host.ui` 跟随宿主主题与语言、点击按钮时尝试调用
+  `window.miniapp.host.navigation.open({ id: 'miniapps' })`（若当前宿主返回 `UNSUPPORTED_TARGET` /
+  `TARGET_UNAVAILABLE` / `INVALID_ARGUMENTS`，则平滑弹出引导提示请用户从侧边栏进入「轻应用」页面）、
+  以及可选的 `window.miniapp.window` 把页面弹出为独立窗口或收回面板。
 - **`context.dataDir` 内读写的文件：**
   - `settings.json`（以 `0o600` 模式写入）：下载方式、备份数量、三个基础地址、可选的自定义插件目录，
     以及你在设置里填的 GitHub PAT。接口从不返回该令牌，只返回 `hasGithubToken`；服务端所有对外错误
     信息都会先抹掉它。在 Windows 上系统只把 POSIX 权限位当参考（`stat` 该文件会看到 `0o666`），
     那里真正起保护作用的是用户目录 ACL，而不是这个模式位。
-  - `pending-restart.json`：需要重启才生效的动作。
+  - `pending-restart.json`：记录用于展示顶部变更提示条的近期安装/更新/卸载/回滚动作（文件名保留以向后兼容）。
   - `cache/catalog.json` 与 `cache/icons/*`：补全后的目录与下载的图标。
   - `repo-cache/`：用于取单个插件目录的稀疏 git 检出。
   - `backups/<pluginId>/<backupId>/`：`payload/`（插件目录副本，不含 `node_modules`）和
@@ -128,8 +131,9 @@ MiniApp 市场写入的插件目录按以下顺序解析：设置里的 `customP
 
 ## 已知限制
 
-- **必须重启**：安装、更新、卸载、回滚之后，插件要等 MiniMax Code 重启才会生效，因为宿主在启动时读
-  插件。页面会一直显示横幅，直到你重启或关闭它。
+- **运行中的轻应用需重新打开**：写入 `<pluginsDir>` 的安装、更新、卸载与回滚变更已立即生效，
+  无需重启 MiniMax Code；但若目标轻应用当前正处于打开状态，需要重新打开它以加载新版本（较旧版
+  本的 MiniMax Code 可能仍需重启才能加载新复制的插件）。页面会保留可关闭的提示条直至手动忽略。
 - **Windows 文件占用：** 目标 MiniApp 正在 MiniMax Code 里打开时，替换或删除它的目录会失败，请求
   返回 `409 PLUGIN_IN_USE`（提示先关闭该 MiniApp），原有内容保持不动。
 - `miniapp-market` 按设计不能安装、覆盖、卸载或回滚它自己。

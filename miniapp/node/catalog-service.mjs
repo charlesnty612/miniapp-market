@@ -46,7 +46,13 @@ const ZH_DATA_SECTIONS = [
   '数据源与缓存',
   'Data & access',
 ];
-const EN_DATA_SECTIONS = ['Data & access', 'Data access and counting', 'Data sources & caching'];
+const EN_DATA_SECTIONS = [
+  'Data & access',
+  'Data and access',
+  'Data & permissions',
+  'Data access and counting',
+  'Data sources & caching',
+];
 const ZH_TESTED_SECTIONS = [
   '测试环境',
   '已验证环境',
@@ -56,7 +62,7 @@ const ZH_TESTED_SECTIONS = [
   'Test 环境',
   'Tested environment',
 ];
-const EN_TESTED_SECTIONS = ['Tested environment'];
+const EN_TESTED_SECTIONS = ['Tested environment', 'Tested environments', 'Verified environment'];
 
 const MAX_MARKDOWN_BYTES = 4 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 1024 * 1024;
@@ -531,6 +537,7 @@ export function extractMarkdownSection(markdown, headingText) {
     const marker = fenceMatch[1][0];
     const length = fenceMatch[1].length;
     if (!fence) {
+      if (marker === '`' && trimmed.slice(length).includes('`')) return;
       fence = { marker, length };
     } else if (fence.marker === marker && length >= fence.length && trimmed.slice(length).trim() === '') {
       fence = null;

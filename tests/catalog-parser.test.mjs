@@ -664,6 +664,30 @@ describe('extractMarkdownSection', () => {
     assert.equal(extractMarkdownSection(fenced, 'Fake heading inside fence'), null);
   });
 
+  it('does not treat inline triple-backtick spans as unclosed fences and handles tilde fences', () => {
+    const inlineAndTilde = [
+      '## 数据与访问',
+      '',
+      '```inline```',
+      '',
+      '~~~text',
+      '## Fake tilde heading',
+      '~~~',
+      '',
+      '正常收尾。',
+      '',
+      '## 已知限制',
+      '',
+      '其他内容。',
+    ].join('\n');
+    assert.equal(
+      extractMarkdownSection(inlineAndTilde, '数据与访问'),
+      '```inline```\n\n~~~text\n## Fake tilde heading\n~~~\n\n正常收尾。',
+    );
+    assert.equal(extractMarkdownSection(inlineAndTilde, '已知限制'), '其他内容。');
+    assert.equal(extractMarkdownSection(inlineAndTilde, 'Fake tilde heading'), null);
+  });
+
   it('returns null when the section is absent or the input is unusable', () => {
     assert.equal(extractMarkdownSection(SECTION_MARKDOWN, 'Missing section'), null);
     assert.equal(extractMarkdownSection(SECTION_MARKDOWN, ''), null);
@@ -1025,6 +1049,34 @@ describe('createCatalogService', () => {
         dataAndAccess: '### Files\n\nWrites to plugin data directory only.',
         testedEnv: '- Windows 11 (x64)',
       },
+    });
+  });
+
+  it('getPluginDetail matches English plural Tested environments and Data and access headings', async () => {
+    const enReadme = [
+      '# Demo App',
+      '',
+      '## Tested environments',
+      '',
+      '- macOS 15',
+      '',
+      '## Data and access',
+      '',
+      'Local only.',
+    ].join('\n');
+
+    const routes = defaultRoutes();
+    routes.set(`${PLUGIN_URL}/README.zh-CN.md`, () => textResponse('', { status: 404 }));
+    routes.set(`${PLUGIN_URL}/README.md`, () => textResponse(enReadme));
+    const { service } = await setupService({ routes });
+    await service.getCatalog();
+
+    const detail = await service.getPluginDetail('weekly-planner');
+    assert.equal(detail.readme.dataAndAccessSection, 'Local only.');
+    assert.equal(detail.readme.testedEnvSection, '- macOS 15');
+    assert.deepEqual(detail.readme.sections, {
+      zh: { dataAndAccess: null, testedEnv: null },
+      en: { dataAndAccess: 'Local only.', testedEnv: '- macOS 15' },
     });
   });
 

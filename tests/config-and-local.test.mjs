@@ -22,6 +22,7 @@ import {
   DEFAULT_API_BASE,
   DEFAULT_GIT_CLONE_URL,
   DEFAULT_RAW_BASE,
+  fetchText,
   readJsonBody,
   validateHttpsUrl,
 } from '../miniapp/node/http-utils.mjs';
@@ -1061,5 +1062,39 @@ describe('backups', () => {
       expectAppError({ code: 'PLUGIN_NOT_FOUND', status: 404 }),
     );
     assert.equal(existsSync(path.join(dataDir, 'backups')), false);
+  });
+});
+
+/* ------------------------------------------------------------------------------------------- */
+/* fetchText                                                                                    */
+/* ------------------------------------------------------------------------------------------- */
+
+describe('fetchText', () => {
+  it('rejects responses that exceed maxBytes by content-length or actual byte length', async () => {
+    const headerOversizeFetch = async () =>
+      new Response('short', {
+        status: 200,
+        headers: { 'content-length': '2048' },
+      });
+
+    await assert.rejects(
+      () => fetchText('https://example.com/huge.md', { maxBytes: 16, fetchImpl: headerOversizeFetch }),
+      expectAppError({ code: 'DOWNLOAD_FAILED', status: 502 }),
+    );
+
+    const bodyOversizeFetch = async () =>
+      new Response('0123456789abcdef0123456789', {
+        status: 200,
+      });
+
+    await assert.rejects(
+      () => fetchText('https://example.com/huge-body.md', { maxBytes: 16, fetchImpl: bodyOversizeFetch }),
+      expectAppError({ code: 'DOWNLOAD_FAILED', status: 502 }),
+    );
+
+    const okFetch = async () => new Response('hello', { status: 200 });
+    const okResult = await fetchText('https://example.com/ok.md', { maxBytes: 16, fetchImpl: okFetch });
+    assert.equal(okResult.ok, true);
+    assert.equal(okResult.text, 'hello');
   });
 });

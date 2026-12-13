@@ -409,6 +409,7 @@ describe('MiniApp Market HTTP server', () => {
       const expected = new Map([
         ['styles.css', 'text/css; charset=utf-8'],
         ['i18n.js', 'text/javascript; charset=utf-8'],
+        ['permissions.js', 'text/javascript; charset=utf-8'],
         ['app.js', 'text/javascript; charset=utf-8'],
       ]);
 
@@ -781,7 +782,14 @@ describe('MiniApp Market HTTP server', () => {
         backupId: '20240101T000000Z-abcdef',
       });
       assert.equal(unknown.response.status, 404);
-      assert.equal(unknown.body.code, 'PLUGIN_NOT_FOUND');
+      assert.equal(unknown.body.code, 'BACKUP_NOT_FOUND');
+    });
+
+    it('returns an empty body for HEAD requests on JSON endpoints', async () => {
+      const response = await fetch(`${baseUrl}/api/bootstrap`, { method: 'HEAD' });
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('content-type'), 'application/json; charset=utf-8');
+      assert.equal(await response.text(), '');
     });
 
     it('protects the market plugin itself from install, uninstall and rollback', async () => {

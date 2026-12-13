@@ -8,6 +8,13 @@
  */
 
 import { createTranslator, normalizeLanguage } from './i18n.js';
+import {
+  hasPermissions,
+  highestRisk,
+  permissionEntries,
+  permissionInfo,
+  permissionList,
+} from './permissions.js';
 
 const hostApi = window.miniapp;
 
@@ -308,111 +315,6 @@ function findItem(pluginId) {
   if (direct) return direct;
   const local = localOnlyItems().find((item) => item.pluginId === pluginId);
   return local || null;
-}
-
-function permissionList(perms) {
-  const out = [];
-  const push = (value) => {
-    const trimmed = String(value || '').trim();
-    if (trimmed && !out.includes(trimmed)) out.push(trimmed);
-  };
-  const walk = (value) => {
-    if (!value) return;
-    if (Array.isArray(value)) {
-      value.forEach(walk);
-      return;
-    }
-    if (typeof value === 'string') {
-      push(value);
-      return;
-    }
-    if (typeof value !== 'object') return;
-    for (const key of Object.keys(value)) {
-      const sub = value[key];
-      if (sub === true) {
-        push(key);
-        continue;
-      }
-      if (!sub || sub === false) continue;
-      if (typeof sub === 'string') {
-        push(`${key}:${sub}`);
-        continue;
-      }
-      if (Array.isArray(sub)) {
-        for (const entry of sub) {
-          if (typeof entry === 'string' && entry.trim()) push(`${key}:${entry.trim()}`);
-          else if (typeof entry === 'number') push(`${key}:${entry}`);
-          else if (entry && typeof entry === 'object' && entry.id) push(`${key}:${entry.id}`);
-        }
-        continue;
-      }
-      if (typeof sub === 'object') {
-        for (const deepKey of Object.keys(sub)) {
-          const deepValue = sub[deepKey];
-          if (deepValue === true) push(`${key}:${deepKey}`);
-          else if (typeof deepValue === 'string' && deepValue) push(`${key}:${deepKey}:${deepValue}`);
-        }
-      }
-    }
-  };
-  walk(perms);
-  return out;
-}
-
-function permissionInfo(raw) {
-  const value = String(raw || '').trim();
-  const lower = value.toLowerCase();
-  if (lower === 'agent:run') {
-    return { risk: 'high', labelKey: 'perm.agentRun.label', descKey: 'perm.agentRun.desc' };
-  }
-  if (lower === 'session:read') {
-    return { risk: 'high', labelKey: 'perm.sessionRead.label', descKey: 'perm.sessionRead.desc' };
-  }
-  if (lower === 'tool:call') {
-    return { risk: 'high', labelKey: 'perm.toolCall.label', descKey: 'perm.toolCall.desc' };
-  }
-  if (lower === 'device:microphone') {
-    return { risk: 'medium', labelKey: 'perm.mic.label', descKey: 'perm.mic.desc' };
-  }
-  if (lower === 'device:camera') {
-    return { risk: 'medium', labelKey: 'perm.camera.label', descKey: 'perm.camera.desc' };
-  }
-  if (lower === 'device:notifications') {
-    return { risk: 'low', labelKey: 'perm.notifications.label', descKey: 'perm.notifications.desc' };
-  }
-  if (lower === 'host:navigation.read') {
-    return { risk: 'low', labelKey: 'perm.navRead.label', descKey: 'perm.navRead.desc' };
-  }
-  if (lower.startsWith('connector:')) {
-    const provider = value.split(':').slice(1).join(':') || 'connector';
-    return {
-      risk: 'medium',
-      labelKey: 'perm.connector.label',
-      descKey: 'perm.connector.desc',
-      params: { provider },
-    };
-  }
-  if (lower.startsWith('device:')) {
-    return { risk: 'medium', labelKey: 'perm.deviceGeneric.label', descKey: 'perm.deviceGeneric.desc' };
-  }
-  return { risk: 'medium', labelKey: 'perm.generic.label', descKey: 'perm.generic.desc' };
-}
-
-const RISK_WEIGHT = { high: 3, medium: 2, low: 1 };
-
-function highestRisk(perms) {
-  let best = 'low';
-  for (const entry of perms) {
-    const info = permissionInfo(entry);
-    if (RISK_WEIGHT[info.risk] > RISK_WEIGHT[best]) best = info.risk;
-  }
-  return best;
-}
-
-function hasPermissions(item) {
-  if (!item) return false;
-  if (typeof item.hasPermissions === 'boolean') return item.hasPermissions;
-  return permissionList(item.permissions).length > 0;
 }
 
 function capabilityCounts(caps) {
@@ -803,9 +705,17 @@ async function loadBootstrap() {
   renderStatusBar();
 }
 
-async function loadCatalog(refresh) {
+function setSyncButtonBusy(busy) {
+  if (!dom.sync) return;
+  dom.sync.disabled = busy;
+  const iconNode = dom.sync.querySelector('.icon');
+  if (iconNode) iconNode.classList.toggle('spinning', busy);
+}
+
+async function loadCatalog(refresh, { silent = false } = {}) {
   state.loading = true;
   state.loadError = null;
+  setSyncButtonBusy(true);
   if (!state.items.length) renderSkeleton(true);
   renderStatusBar();
   try {
@@ -813,13 +723,20 @@ async function loadCatalog(refresh) {
     state.catalog = data || null;
     state.items = Array.isArray(data?.items) ? data.items : [];
     state.localOnly = Array.isArray(data?.localOnlyPlugins) ? data.localOnlyPlugins : [];
-    if (refresh) toast(t('toast.synced'), 'success');
+    if (refresh && !silent && !data?.fromCache) toast(t('toast.synced'), 'success');
     if (data?.fromCache && data?.staleWarning) toast(t('toast.loadedFromCache'), 'warn');
+    if (refresh && state.selected) {
+      const selectedItem = findItem(state.selected);
+      if (selectedItem && statusOf(selectedItem) !== 'local_only') {
+        loadDetail(state.selected);
+      }
+    }
   } catch (error) {
     state.loadError = error;
-    if (refresh) toastError(error);
+    if (refresh && !silent) toastError(error);
   } finally {
     state.loading = false;
+    setSyncButtonBusy(false);
     renderSkeleton(false);
     renderAll();
   }
@@ -962,7 +879,8 @@ function pillNode(def, activeId, onSelect, count) {
 }
 
 function renderFilterPills() {
-  const base = itemsForTab(state.tab);
+  const base =
+    state.tab === 'installed' ? [...itemsForTab(state.tab), ...localOnlyItems()] : itemsForTab(state.tab);
   const zeroCount = base.filter((item) => !hasPermissions(item)).length;
   const hasCount = base.length - zeroCount;
 
@@ -1081,15 +999,15 @@ function statusBadgeNode(item) {
 }
 
 function permissionPillNode(item) {
-  const perms = permissionList(item?.permissions);
-  if (!perms.length) {
+  const entries = permissionEntries(item?.permissions);
+  if (!entries.length) {
     return h('span', { class: 'perm-pill is-zero' }, icon('check', 11), t('card.zeroPermissions'));
   }
-  const risk = highestRisk(perms);
+  const risk = highestRisk(entries);
   const label =
-    perms.length === 1
-      ? t('card.permissionCount', { count: perms.length })
-      : t('card.permissionCountPlural', { count: perms.length });
+    entries.length === 1
+      ? t('card.permissionCount', { count: entries.length })
+      : t('card.permissionCountPlural', { count: entries.length });
   return h('span', { class: `perm-pill is-${risk}` }, icon('shield', 11), label);
 }
 
@@ -1877,10 +1795,10 @@ function confirmAction(config) {
 function drawerPermissions() {
   const detail = state.detail;
   if (detail?.permissions !== undefined && detail?.permissions !== null) {
-    return permissionList(detail.permissions);
+    return permissionEntries(detail.permissions);
   }
   const item = findItem(state.selected);
-  return permissionList(item?.permissions);
+  return permissionEntries(item?.permissions);
 }
 
 function drawerCapabilities() {
@@ -1917,8 +1835,8 @@ function buildAuditPanel() {
     body.appendChild(h('p', { class: 'panel-hint', text: t('drawer.permNoneHint') }));
   } else {
     const list = h('ul', { class: 'perm-list' });
-    for (const raw of perms) {
-      const info = permissionInfo(raw);
+    for (const entry of perms) {
+      const info = permissionInfo(entry.id, entry.risk);
       const label = t(info.labelKey, info.params);
       const description = t(info.descKey, info.params);
       list.appendChild(
@@ -1931,7 +1849,7 @@ function buildAuditPanel() {
             h(
               'div',
               { class: 'perm-name' },
-              h('span', { class: 'perm-key', text: raw }),
+              h('span', { class: 'perm-key', text: entry.id }),
               h('span', { class: 'perm-label', text: label }),
             ),
             h('div', { class: 'perm-desc', text: description }),
@@ -1989,7 +1907,7 @@ function buildMetaGrid(item) {
   }
   rows.push({
     label: t('drawer.meta.source'),
-    value: detail?.local || item?.local ? t('drawer.meta.sourceLocal') : t('drawer.meta.sourceRegistry'),
+    value: statusOf(item) === 'local_only' ? t('drawer.meta.sourceLocal') : t('drawer.meta.sourceRegistry'),
   });
 
   return h(
@@ -2031,7 +1949,7 @@ function buildReadmeSection() {
     if (alternate.trim()) {
       active = other;
       body = alternate;
-      missingNote = other === 'zh' ? t('drawer.readmeMissingZh') : t('drawer.readmeMissingEn');
+      missingNote = preferred === 'zh' ? t('drawer.readmeMissingZh') : t('drawer.readmeMissingEn');
     }
   }
 
@@ -2151,7 +2069,9 @@ function buildDrawerActions(item) {
   }
 
   append(foot, [
+    status === 'local_only' ? makeButton(t('action.uninstall'), 'btn-danger', () => openUninstallConfirm(item)) : null,
     h('span', { class: 'spacer' }),
+    backupLink(item),
     h('p', { class: 'foot-note', text: t('drawer.localBadge') }),
   ]);
   return foot;
@@ -2308,16 +2228,18 @@ async function loadDetail(pluginId) {
 
 function openDrawer(pluginId) {
   if (!pluginId) return;
+  const item = findItem(pluginId);
+  const isLocalOnly = statusOf(item) === 'local_only';
   state.selected = pluginId;
   state.detail = null;
   state.detailError = null;
-  state.detailLoading = true;
+  state.detailLoading = !isLocalOnly;
   state.readmeLang = null;
   renderDrawer();
   dom.overlay.classList.add('is-open');
   dom.drawer.classList.add('is-open');
   dom.drawer.setAttribute('aria-hidden', 'false');
-  loadDetail(pluginId);
+  if (!isLocalOnly) loadDetail(pluginId);
   const closeButton = dom.drawer.querySelector('.drawer-close');
   if (closeButton) closeButton.focus({ preventScroll: true });
 }
@@ -2979,6 +2901,8 @@ function openSettings() {
     cancelButton.disabled = true;
     const originalLabel = saveButton.textContent;
     saveButton.textContent = t('btn.saving');
+    const prevCustomDir = settings.customPluginsDir || '';
+    const prevRawBase = settings.rawBaseUrl || '';
     try {
       const response = await requestJson('/api/settings', {
         method: 'POST',
@@ -2991,6 +2915,15 @@ function openSettings() {
       entry.close();
       renderBanner();
       renderStatusBar();
+      const nextSettings = state.bootstrap?.settings || {};
+      const dirChanged = (nextSettings.customPluginsDir || '') !== prevCustomDir;
+      const rawChanged = (nextSettings.rawBaseUrl || '') !== prevRawBase;
+      if (dirChanged) {
+        loadCatalog(false, { silent: true });
+        loadBackups(true);
+      } else if (rawChanged) {
+        loadCatalog(true);
+      }
     } catch (error) {
       toastError(error);
       saveButton.disabled = false;
@@ -3089,15 +3022,7 @@ function wireEvents() {
 
   dom.sync.addEventListener('click', async () => {
     if (state.loading) return;
-    dom.sync.disabled = true;
-    const iconNode = dom.sync.querySelector('.icon');
-    if (iconNode) iconNode.classList.add('spinning');
-    try {
-      await loadCatalog(true);
-    } finally {
-      dom.sync.disabled = false;
-      if (iconNode) iconNode.classList.remove('spinning');
-    }
+    await loadCatalog(true);
   });
 
   dom.popout.addEventListener('click', () => {
@@ -3183,7 +3108,8 @@ function boot() {
   initHostBridge();
 
   loadBootstrap();
-  loadCatalog(false);
+  loadCatalog(true, { silent: true });
+  loadBackups(false);
 }
 
 boot();

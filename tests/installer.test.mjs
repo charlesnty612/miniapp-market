@@ -215,7 +215,15 @@ function createRecordingExec() {
 /**
  * Impersonates the GitHub trees + raw endpoints. `files` is keyed by repository-relative path.
  */
-async function startFakeGitHub({ tree = { truncated: false, tree: [] }, files = {}, treeStatus = 200, treeHeaders = {}, treeBody } = {}) {
+async function startFakeGitHub({
+  tree = { truncated: false, tree: [] },
+  files = {},
+  treeStatus = 200,
+  treeHeaders = {},
+  treeBody,
+  rawStatus = 200,
+  rawHeaders = {},
+} = {}) {
   const requests = [];
 
   const server = createServer((request, response) => {
@@ -238,6 +246,17 @@ async function startFakeGitHub({ tree = { truncated: false, tree: [] }, files = 
     if (!requestUrl.pathname.startsWith(rawPrefix)) {
       response.writeHead(404, { 'content-type': 'text/plain' });
       response.end('not found');
+      return;
+    }
+
+    if (rawStatus !== 200) {
+      const message = rawStatus === 403 ? 'forbidden or rate limited' : 'raw error';
+      response.writeHead(rawStatus, {
+        'content-type': 'text/plain',
+        'content-length': String(Buffer.byteLength(message)),
+        ...rawHeaders,
+      });
+      response.end(message);
       return;
     }
 
@@ -1125,6 +1144,72 @@ describe('createInstaller over the GitHub API', () => {
       await trusted.close();
     }
   });
+
+  it('maps a raw blob HTTP 403 with Retry-After to GITHUB_RATE_LIMITED', async () => {
+    const rawLimited = await startFakeGitHub({
+      tree: apiTree(),
+      files: apiFiles(),
+      rawStatus: 403,
+      rawHeaders: { 'retry-after': '60' },
+    });
+
+    try {
+      const limitedData = path.join(rootDir, 'data-raw-limited');
+      await mkdir(limitedData, { recursive: true });
+      const rawLimitedInstaller = createInstaller({
+        dataDir: limitedData,
+        selfPluginId: SELF_PLUGIN_ID,
+        configStore: createConfigStoreStub({
+          pluginsDir: path.join(rootDir, 'plugins-raw-limited'),
+          settings: { downloadMethod: 'api', apiBaseUrl: rawLimited.url, rawBaseUrl: rawLimited.url },
+        }),
+        catalogService: createCatalogStub([
+          { pluginId: 'demo-app', author: 'alice', repoPath: 'plugins/alice/demo-app', version: '1.0.0' },
+        ]),
+        fetchImpl: globalThis.fetch,
+      });
+
+      await assert.rejects(
+        rawLimitedInstaller.installPlugin({ pluginId: 'demo-app' }),
+        (error) => assertAppError(error, { code: 'GITHUB_RATE_LIMITED', status: 429 }),
+      );
+    } finally {
+      await rawLimited.close();
+    }
+  });
+
+  it('maps a raw blob HTTP 403 without rate-limit headers to DOWNLOAD_FAILED', async () => {
+    const rawForbidden = await startFakeGitHub({
+      tree: apiTree(),
+      files: apiFiles(),
+      rawStatus: 403,
+      rawHeaders: { 'x-ratelimit-remaining': '59' },
+    });
+
+    try {
+      const forbiddenData = path.join(rootDir, 'data-raw-forbidden');
+      await mkdir(forbiddenData, { recursive: true });
+      const rawForbiddenInstaller = createInstaller({
+        dataDir: forbiddenData,
+        selfPluginId: SELF_PLUGIN_ID,
+        configStore: createConfigStoreStub({
+          pluginsDir: path.join(rootDir, 'plugins-raw-forbidden'),
+          settings: { downloadMethod: 'api', apiBaseUrl: rawForbidden.url, rawBaseUrl: rawForbidden.url },
+        }),
+        catalogService: createCatalogStub([
+          { pluginId: 'demo-app', author: 'alice', repoPath: 'plugins/alice/demo-app', version: '1.0.0' },
+        ]),
+        fetchImpl: globalThis.fetch,
+      });
+
+      await assert.rejects(
+        rawForbiddenInstaller.installPlugin({ pluginId: 'demo-app' }),
+        (error) => assertAppError(error, { code: 'DOWNLOAD_FAILED', status: 502 }),
+      );
+    } finally {
+      await rawForbidden.close();
+    }
+  });
 });
 
 /* ------------------------------------------------------------------------------------------- */
@@ -1293,5 +1378,55 @@ describe('createInstaller guards', () => {
 
     await delay(20);
     assert.deepEqual(await readdir(busyPlugins), []);
+  });
+
+  it('serializes clearRepoCache with active mutations and deletes repo-cache when idle', async () => {
+    const cachePlugins = path.join(rootDir, 'cache-plugins');
+    const cacheData = path.join(rootDir, 'cache-data');
+    const repoCacheDir = path.join(cacheData, 'repo-cache');
+    await mkdir(cachePlugins, { recursive: true });
+    await mkdir(repoCacheDir, { recursive: true });
+    await writeFile(path.join(repoCacheDir, 'HEAD'), 'ref: refs/heads/main\n', 'utf8');
+
+    let releaseGit;
+    const gitGate = new Promise((resolve) => {
+      releaseGit = resolve;
+    });
+
+    const guardedInstaller = createInstaller({
+      dataDir: cacheData,
+      selfPluginId: SELF_PLUGIN_ID,
+      configStore: createConfigStoreStub({
+        pluginsDir: cachePlugins,
+        settings: { downloadMethod: 'git', gitCloneUrl: 'https://example.invalid/repo.git' },
+      }),
+      catalogService: createCatalogStub([
+        { pluginId: 'demo-app', author: 'alice', repoPath: 'plugins/alice/demo-app', version: '1.0.0' },
+      ]),
+      execFileImpl: async () => {
+        await gitGate;
+        return { stdout: 'git version 2.55.0', stderr: '' };
+      },
+      fetchImpl: async () => {
+        throw new Error('network disabled');
+      },
+    });
+
+    const activeInstall = guardedInstaller.installPlugin({ pluginId: 'demo-app' });
+    await assert.rejects(
+      guardedInstaller.clearRepoCache(),
+      (error) => assertAppError(error, { code: 'MUTATION_BUSY', status: 409 }),
+    );
+    assert.equal(await pathExists(repoCacheDir), true);
+
+    releaseGit();
+    await assert.rejects(
+      activeInstall,
+      (error) => assertAppError(error, { code: 'DOWNLOAD_FAILED', status: 502 }),
+    );
+
+    const cleared = await guardedInstaller.clearRepoCache();
+    assert.equal(cleared.ok, true);
+    assert.equal(await pathExists(repoCacheDir), false);
   });
 });

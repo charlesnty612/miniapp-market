@@ -1097,4 +1097,14 @@ describe('fetchText', () => {
     assert.equal(okResult.ok, true);
     assert.equal(okResult.text, 'hello');
   });
+
+  it('strips a leading UTF-8 BOM when enforcing maxBytes', async () => {
+    const bomPayload = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('{"ok":true}', 'utf8')]);
+    const bomFetch = async () => new Response(bomPayload, { status: 200 });
+
+    const result = await fetchText('https://example.com/bom.json', { maxBytes: 64, fetchImpl: bomFetch });
+    assert.equal(result.ok, true);
+    assert.equal(result.text, '{"ok":true}');
+    assert.deepEqual(JSON.parse(result.text), { ok: true });
+  });
 });

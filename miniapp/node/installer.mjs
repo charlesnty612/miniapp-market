@@ -1144,5 +1144,12 @@ export function createInstaller({
     });
   }
 
-  return { installPlugin, uninstallPlugin, rollbackPlugin };
+  async function clearRepoCache() {
+    return runMutation('clear-cache', async () => {
+      await safeRemove(path.join(dataDir, 'repo-cache'));
+      return { ok: true };
+    });
+  }
+
+  return { installPlugin, uninstallPlugin, rollbackPlugin, clearRepoCache };
 }

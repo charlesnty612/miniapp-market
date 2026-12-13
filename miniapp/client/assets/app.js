@@ -2278,7 +2278,11 @@ function permissionSummary(item) {
 async function refreshAfterMutation() {
   await loadCatalog(false);
   loadBackups(true);
-  if (state.selected) await loadDetail(state.selected);
+  if (state.selected) {
+    const selectedItem = findItem(state.selected);
+    if (!selectedItem) closeDrawer();
+    else if (statusOf(selectedItem) !== 'local_only') await loadDetail(state.selected);
+  }
   if (state.tab === 'backups') renderBackups();
 }
 
@@ -2918,11 +2922,13 @@ function openSettings() {
       const nextSettings = state.bootstrap?.settings || {};
       const dirChanged = (nextSettings.customPluginsDir || '') !== prevCustomDir;
       const rawChanged = (nextSettings.rawBaseUrl || '') !== prevRawBase;
-      if (dirChanged) {
-        loadCatalog(false, { silent: true });
-        loadBackups(true);
-      } else if (rawChanged) {
+      if (rawChanged) {
         loadCatalog(true);
+      } else if (dirChanged) {
+        loadCatalog(false, { silent: true });
+      }
+      if (dirChanged) {
+        loadBackups(true);
       }
     } catch (error) {
       toastError(error);

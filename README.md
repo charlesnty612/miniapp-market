@@ -15,9 +15,11 @@ plugins on your machine. Ask the Agent to open "MiniApp Market" and the page ope
   `<!-- miniapps-catalog:start -->` / `<!-- miniapps-catalog:end -->` markers — and merges them by
   plugin id: Chinese order first, entries that only the English table lists are appended. Every row
   is hydrated from that plugin's own `.minimax-plugin/plugin.json` and `miniapp/miniapp.json`, then
-  cached for 15 minutes in `context.dataDir/cache/catalog.json` so a fresh page load costs no
-  network. Icons are read from the plugin's own repository path only (`.png`, `.jpg`, `.jpeg`,
-  `.webp`) and cached in `context.dataDir/cache/icons/`.
+  cached for 15 minutes in `context.dataDir/cache/catalog.json` as an offline fallback and for
+  secondary reads. Opening the page fetches the latest catalog live from the repository (and the
+  **Sync Latest** button triggers a fresh fetch at any time); if the remote cannot be reached and a
+  cached copy exists, it falls back to that cache with a warning. Icons are read from the plugin's
+  own repository path only (`.png`, `.jpg`, `.jpeg`, `.webp`) and cached in `context.dataDir/cache/icons/`.
 - **Shows what a plugin asks for before installing it.** The detail drawer lists every declared
   permission with a risk tag (high / medium / low), the minimum MiniMax Code version the package
   implies, the bundled capability counts (Skills, MCP servers, Agents, apps, hooks, Host bindings),
@@ -83,11 +85,12 @@ overrides the choice.
   `LAYOUT_AUTHOR_NOT_LOWERCASE`, which only appears because the folder is validated outside
   `plugins/<lowercase-author>/`; at `plugins/charlesnty612/miniapp-market/` inside the repository
   that check passes.
-- Automated test suite (`npm test` -> `node --test "tests/*.test.mjs"`, run on Node.js 24.22.0 / Windows 11): **192 tests across 27 suites — 191 passed, 0 failed, 1 skipped** (`validateStagedPackage` case-collision test skipped on case-insensitive NTFS):
+- Automated test suite (`npm test` -> `node --test tests/*.test.mjs`, run on Node.js 24.22.0 / Windows 11): **206 tests across 30 suites — 205 passed, 0 failed, 1 skipped** (`validateStagedPackage` case-collision test skipped on case-insensitive NTFS):
   - `tests/catalog-parser.test.mjs` (72 tests): catalog table parsing, bilingual merge, permission normalisation and risk tags, minimum-version computation, `Data & access` / `Tested environment` extraction, cache TTL, offline fallback, icon disk cache.
-  - `tests/config-and-local.test.mjs` (64 tests): URL validation, JSON body limits, atomic writes, 4-tier plugins-dir resolution, settings sanitization and token redaction, `pending-restart.json`, SemVer comparison, local plugin scan, backup creation/listing/pruning/deletion.
-  - `tests/installer.test.mjs` (27 tests): staged-package validation, real `git` sparse-checkout (`--filter=blob:none --no-checkout --depth=1 --sparse`), GitHub API tree + raw fallback, rate-limit mapping, self-protection, concurrency guard (`409 MUTATION_BUSY`).
-  - `tests/server-http.test.mjs` (29 tests): full loopback `start(context)` HTTP round trips across `/market`, allowlisted assets, `/api/bootstrap`, `/api/catalog`, `/api/plugin/:id`, `/api/install` confirmation, update -> backup -> rollback -> uninstall -> delete backup, settings/token scrubbing, cache clear, banner dismiss, and `dispose()` / `AbortSignal` shutdown.
+  - `tests/client-helpers.test.mjs` (6 tests): zero-DOM client permission normalization and risk parity with the backend, `en` / `zh-Hans` i18n key parity, backend error copy completeness.
+  - `tests/config-and-local.test.mjs` (66 tests): URL validation, `fetchText` byte limits and BOM handling, JSON body limits, atomic writes, 4-tier plugins-dir resolution, settings sanitization and token redaction, `pending-restart.json`, SemVer comparison, local plugin scan, backup creation/listing/pruning/deletion.
+  - `tests/installer.test.mjs` (32 tests): staged-package validation, real `git` sparse-checkout (`--filter=blob:none --no-checkout --depth=1 --sparse`), GitHub API tree + raw fallback, rate-limit vs non-rate-limit 403 mapping, untrusted catalog URL rejection, self-protection, concurrency guard (`409 MUTATION_BUSY`) including `clearRepoCache`.
+  - `tests/server-http.test.mjs` (30 tests): full loopback `start(context)` HTTP round trips across `/market`, allowlisted assets (including `permissions.js`), `HEAD` responses, `/api/bootstrap`, `/api/catalog`, `/api/plugin/:id`, `/api/install` confirmation, update -> backup -> rollback (`BACKUP_NOT_FOUND`) -> uninstall -> delete backup, settings/token scrubbing, cache clear, banner dismiss, and `dispose()` / `AbortSignal` shutdown.
 - Live desktop rendering is **pending**: these checks ran headless, so opening `/market` inside the
   MiniMax Code 3.1.25 desktop window is still a manual step and was not verified here.
 
@@ -127,7 +130,7 @@ overrides the choice.
   configurable in Settings (`rawBaseUrl`, `apiBaseUrl`, `gitCloneUrl`). A GitHub PAT, when present,
   is sent as a bearer token on the `api.github.com` tree request only; raw file downloads carry just
   a User-Agent. There are zero third-party analytics, telemetry or CDN assets — the page loads only
-  its own `index.html`, `styles.css`, `app.js` and `i18n.js`, and remote locations are always built
+  its own `index.html`, `styles.css`, `app.js`, `i18n.js` and `permissions.js`, and remote locations are always built
   from your configured base URLs, never from catalog content.
 - **Spawned processes:** it runs `git` only, through `execFile` with an argument array,
   `windowsHide: true` and `GIT_TERMINAL_PROMPT=0`, never through a shell and never with user input on
@@ -152,7 +155,7 @@ overrides the choice.
   in MiniMax Code. The request comes back as `409 PLUGIN_IN_USE` ("close the MiniApp in MiniMax Code
   first"), and the previous content stays in place.
 - `miniapp-market` cannot install, overwrite, uninstall or roll back itself, by design.
-- The catalog is cached for 15 minutes; the page's sync button asks for a fresh copy. If the
+- Opening the page triggers a live fetch (`?refresh=1`) from the community repository, and the **Sync Latest** button requests a fresh copy on demand; the 15-minute disk cache is kept as a fallback. If the
   community repository cannot be reached, the last cache is served with a `staleWarning`; with no
   cache at all the catalog request fails with `502`.
 - The API fallback is subject to GitHub's unauthenticated rate limit (`429 GITHUB_RATE_LIMITED`);
@@ -167,7 +170,7 @@ overrides the choice.
 .minimax-plugin/plugin.json   Plugin manifest (name, version, icon, category, example queries)
 package.json                  Mini App declaration (mcode.schemaVersion 2)
 miniapp/miniapp.json          Payload roots, Node entry, /market route, window size, engines.mcode
-miniapp/client/               The page: index.html, assets/styles.css, assets/app.js, assets/i18n.js
+miniapp/client/               The page: index.html, assets/styles.css, assets/app.js, assets/i18n.js, assets/permissions.js
 miniapp/client/client-api.ts  Type declarations for the page APIs (window.miniapp); not loaded at runtime
 miniapp/node/server.mjs       Node entry: start(context) -> { dispose }, static page + /api routes
 miniapp/node/config.mjs       Settings, plugin-directory resolution, atomic writes
@@ -176,7 +179,7 @@ miniapp/node/installer.mjs    Sparse-checkout and API downloads, staging, valida
 miniapp/node/local-plugins.mjs    Installed-plugin scan, SemVer compare, backup store
 miniapp/node/http-utils.mjs   fetch helpers, URL validation, JSON responses
 miniapp/node/miniapp-api.ts   Type declarations for the runtime context (not loaded at runtime)
-tests/                        Node built-in test suite (`catalog-parser`, `config-and-local`, `installer`, `server-http`)
+tests/                        Node built-in test suite (`catalog-parser`, `client-helpers`, `config-and-local`, `installer`, `server-http`)
 catalog.json                  The entry the upstream catalog generator reads
 icon.png                      Plugin icon
 ```

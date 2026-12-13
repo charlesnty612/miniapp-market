@@ -13,8 +13,10 @@ MiniApp，在安装前把每个插件要什么权限、需要多新的客户端�
   `README.md`，各自夹在 `<!-- miniapps-catalog:start -->` 与 `<!-- miniapps-catalog:end -->` 标记之间
   —— 再按插件 id 合并：先按中文表顺序排列，只在英文表出现的条目追加在后。每一行都会用该插件自己的
   `.minimax-plugin/plugin.json` 和 `miniapp/miniapp.json` 补全，并缓存 15 分钟到
-  `context.dataDir/cache/catalog.json`，所以再次打开页面不必走网络。图标只从插件自己的仓库路径读取
-  （`.png`、`.jpg`、`.jpeg`、`.webp`），缓存在 `context.dataDir/cache/icons/`。
+  `context.dataDir/cache/catalog.json` 作为离线回退与二次读取缓存。每次打开市场页面都会直接向仓库
+  拉取最新目录（也可以随时点击顶栏的 **拉取最新源** 按钮手动同步）；若远端不可达且本地存在缓存，则
+  自动回退到缓存并给出提示。图标只从插件自己的仓库路径读取（`.png`、`.jpg`、`.jpeg`、`.webp`），
+  缓存在 `context.dataDir/cache/icons/`。
 - **安装前先看清它要什么。** 详情抽屉会列出插件声明的每一项权限并标注风险等级（高 / 中 / 低）、
   根据清单推算出的最低 MiniMax Code 版本、自带能力的数量（Skills、MCP 服务、Agent、应用、钩子、
   Host 绑定），以及插件自己的中英文 README。README 里的 `数据与权限` 小节（`隐私与数据安全` 与英文
@@ -71,11 +73,12 @@ MiniApp 市场写入的插件目录按以下顺序解析：设置里的 `customP
   `scripts/validate.mjs` 校验本目录，除了 `LAYOUT_AUTHOR_NOT_LOWERCASE` 之外没有任何错误和警告。
   这一条只是因为该目录是在 `plugins/<小写作者名>/` 之外被校验的；放进仓库的
   `plugins/charlesnty612/miniapp-market/` 后即可通过。
-- 自动化测试套件（`npm test` -> `node --test "tests/*.test.mjs"`，在 Node.js 24.22.0 / Windows 11 上运行）：**共 27 个套件 192 项测试 —— 191 项通过、0 项失败、1 项跳过**（`validateStagedPackage` 的大小写冲突用例因本地 NTFS 不区分大小写而自动跳过）：
+- 自动化测试套件（`npm test` -> `node --test tests/*.test.mjs`，在 Node.js 24.22.0 / Windows 11 上运行）：**共 30 个套件 206 项测试 —— 205 项通过、0 项失败、1 项跳过**（`validateStagedPackage` 的大小写冲突用例因本地 NTFS 不区分大小写而自动跳过）：
   - `tests/catalog-parser.test.mjs`（72 项）：目录表解析、中英合并、权限归一化与风险等级、最低版本推算、`Data & access` / `Tested environment` 抽取、缓存 TTL、离线回退、图标磁盘缓存。
-  - `tests/config-and-local.test.mjs`（64 项）：URL 校验、请求体限制、原子写入、四级插件目录解析、设置脱敏、重启待办、SemVer 比较、已装插件扫描、备份创建/列表/裁剪/删除。
-  - `tests/installer.test.mjs`（27 项）：暂存包校验、本地真实 `git` 稀疏检出（`--filter=blob:none --no-checkout --depth=1 --sparse`）、GitHub API 目录树 + raw 回退、限流映射、自我保护与并发锁（`409 MUTATION_BUSY`）。
-  - `tests/server-http.test.mjs`（29 项）：回环 `start(context)` 完整 HTTP 往返，覆盖 `/market`、静态资源白名单、`/api/bootstrap`、`/api/catalog`、`/api/plugin/:id`、`/api/install` 显式确认、更新 → 备份 → 回滚 → 卸载 → 删备份、令牌脱敏、清缓存、横幅关闭及 `dispose()` / `AbortSignal` 关闭。
+  - `tests/client-helpers.test.mjs`（6 项）：零 DOM 前端权限解析及前后端风险等级一致性、中英文 i18n 键值对齐、后端错误码文案完整性。
+  - `tests/config-and-local.test.mjs`（66 项）：URL 校验、`fetchText` 字节上限与 BOM 剥离、请求体限制、原子写入、四级插件目录解析、设置脱敏、重启待办、SemVer 比较、已装插件扫描、备份创建/列表/裁剪/删除。
+  - `tests/installer.test.mjs`（32 项）：暂存包校验、本地真实 `git` 稀疏检出（`--filter=blob:none --no-checkout --depth=1 --sparse`）、GitHub API 目录树 + raw 回退、限流与普通 403 区分映射、拒绝不可信目录 URL 覆盖、自我保护与并发锁（`409 MUTATION_BUSY`，含 `clearRepoCache`）。
+  - `tests/server-http.test.mjs`（30 项）：回环 `start(context)` 完整 HTTP 往返，覆盖 `/market`、静态资源白名单（含 `permissions.js`）、`HEAD` 空响应体、`/api/bootstrap`、`/api/catalog`、`/api/plugin/:id`、`/api/install` 显式确认、更新 → 备份 → 回滚（`BACKUP_NOT_FOUND`）→ 卸载 → 删备份、令牌脱敏、清缓存、横幅关闭及 `dispose()` / `AbortSignal` 关闭。
 - **桌面端渲染尚未验证**：以上检查都在无界面环境下完成，在 MiniMax Code 3.1.25 桌面窗口里打开
   `/market` 仍是需要人工确认的一步，本次没有做。
 
@@ -109,7 +112,7 @@ MiniApp 市场写入的插件目录按以下顺序解析：设置里的 `customP
   `MiniMax-AI/MiniMax-Code-MiniApps`。三者都可以在设置里改（`rawBaseUrl`、`apiBaseUrl`、
   `gitCloneUrl`）。若填了 GitHub PAT，它只作为 bearer 令牌出现在 `api.github.com` 的目录树请求上，
   逐文件下载只带 User-Agent。没有任何第三方统计、埋点或 CDN 资源 —— 页面只加载自己的 `index.html`、
-  `styles.css`、`app.js` 与 `i18n.js`，远端地址一律由你配置的基础地址拼出，绝不取自目录内容。
+  `styles.css`、`app.js`、`i18n.js` 与 `permissions.js`，远端地址一律由你配置的基础地址拼出，绝不取自目录内容。
 - **启动的子进程：** 只会调用 `git`，通过 `execFile` 传参数组，`windowsHide: true`、
   `GIT_TERMINAL_PROMPT=0`，从不经过 shell，命令行里也不会拼入用户输入：`git --version`
   （探测可用性，5 秒）、`git clone --filter=blob:none --no-checkout --depth=1 --sparse
@@ -130,8 +133,9 @@ MiniApp 市场写入的插件目录按以下顺序解析：设置里的 `customP
 - **Windows 文件占用：** 目标 MiniApp 正在 MiniMax Code 里打开时，替换或删除它的目录会失败，请求
   返回 `409 PLUGIN_IN_USE`（提示先关闭该 MiniApp），原有内容保持不动。
 - `miniapp-market` 按设计不能安装、覆盖、卸载或回滚它自己。
-- 目录缓存 15 分钟，页面上的同步按钮会主动拉取最新一份。社区仓库不可达时会返回上一次缓存并带
-  `staleWarning`；完全没有缓存时目录请求以 `502` 失败。
+- 每次打开页面会自动向社区仓库实时拉取最新源（`?refresh=1`），顶栏的 **拉取最新源** 按钮也会随时发起同步；
+  15 分钟磁盘缓存作为离线回退使用。社区仓库不可达时会返回上一次缓存并带 `staleWarning`；完全没有
+  缓存时目录请求以 `502` 失败。
 - API 兜底受 GitHub 未认证限流影响（`429 GITHUB_RATE_LIMITED`），在设置里填 PAT 可以提高额度。
 - 暂存包违反打包契约会被拒绝：最多 1024 个文件、单文件 16 MiB、合计 64 MiB、路径为可移植 ASCII、
   无符号链接、两份清单 `schemaVersion` 为 1、`package.json` 的 `mcode.schemaVersion` 为 2，且
@@ -143,7 +147,7 @@ MiniApp 市场写入的插件目录按以下顺序解析：设置里的 `customP
 .minimax-plugin/plugin.json  插件清单（名称、版本、图标、分类、示例问法）
 package.json                 Mini App 声明（mcode.schemaVersion 2）
 miniapp/miniapp.json         载荷根目录、Node 入口、/market 路由、窗口尺寸、engines.mcode
-miniapp/client/              页面：index.html、assets/styles.css、assets/app.js、assets/i18n.js
+miniapp/client/              页面：index.html、assets/styles.css、assets/app.js、assets/i18n.js、assets/permissions.js
 miniapp/client/client-api.ts 页面 API（window.miniapp）的类型声明，运行时不加载
 miniapp/node/server.mjs      Node 入口：start(context) -> { dispose }，静态页面与 /api 路由
 miniapp/node/config.mjs      设置、插件目录解析、原子写入
@@ -152,7 +156,7 @@ miniapp/node/installer.mjs   稀疏检出与 API 下载、暂存、校验、替�
 miniapp/node/local-plugins.mjs    已装插件扫描、SemVer 比较、备份存储
 miniapp/node/http-utils.mjs  fetch 封装、URL 校验、JSON 响应
 miniapp/node/miniapp-api.ts  运行时上下文的类型声明（运行时不加载）
-tests/                       Node 内置测试套件（`catalog-parser`、`config-and-local`、`installer`、`server-http`）
+tests/                       Node 内置测试套件（`catalog-parser`、`client-helpers`、`config-and-local`、`installer`、`server-http`）
 catalog.json                 上游目录生成器读取的条目
 icon.png                     插件图标
 ```

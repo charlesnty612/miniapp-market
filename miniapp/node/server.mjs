@@ -671,8 +671,12 @@ export function createServerHandler(context, deps = {}) {
   }
 
   async function handleClearCache(response) {
+    if (typeof installer.clearRepoCache === 'function') {
+      await installer.clearRepoCache();
+    } else {
+      await rm(path.join(dataDir, 'repo-cache'), { recursive: true, force: true }).catch(() => undefined);
+    }
     await catalogService.clearCache();
-    await rm(path.join(dataDir, 'repo-cache'), { recursive: true, force: true }).catch(() => undefined);
     sendJson(response, 200, { ok: true });
   }
 

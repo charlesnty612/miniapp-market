@@ -132,7 +132,7 @@ export async function fetchText(
         detail: { maxBytes, contentLength: buffer.byteLength },
       });
     }
-    text = buffer.toString('utf8');
+    text = new TextDecoder('utf-8').decode(buffer);
   } else {
     text = await response.text();
     if (Number.isFinite(maxBytes) && maxBytes > 0) {
@@ -193,6 +193,7 @@ export async function fetchBuffer(
     status: response.status,
     buffer,
     contentType: response.headers.get('content-type') || 'application/octet-stream',
+    headers: response.headers,
   };
 }
 

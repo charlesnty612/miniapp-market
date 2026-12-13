@@ -1052,6 +1052,79 @@ describe('createInstaller over the GitHub API', () => {
       await exhausted.close();
     }
   });
+
+  it('maps a non-rate-limit HTTP 403 to DOWNLOAD_FAILED instead of GITHUB_RATE_LIMITED', async () => {
+    const forbidden = await startFakeGitHub({
+      treeStatus: 403,
+      treeHeaders: { 'x-ratelimit-remaining': '59' },
+      treeBody: JSON.stringify({ message: 'Repository access blocked' }),
+    });
+
+    try {
+      const forbiddenData = path.join(rootDir, 'data-forbidden');
+      await mkdir(forbiddenData, { recursive: true });
+      const forbiddenInstaller = createInstaller({
+        dataDir: forbiddenData,
+        selfPluginId: SELF_PLUGIN_ID,
+        configStore: createConfigStoreStub({
+          pluginsDir: path.join(rootDir, 'plugins-forbidden'),
+          settings: { downloadMethod: 'api', apiBaseUrl: forbidden.url, rawBaseUrl: forbidden.url },
+        }),
+        catalogService: createCatalogStub([
+          { pluginId: 'demo-app', author: 'alice', repoPath: 'plugins/alice/demo-app', version: '1.0.0' },
+        ]),
+        fetchImpl: globalThis.fetch,
+      });
+
+      await assert.rejects(
+        forbiddenInstaller.installPlugin({ pluginId: 'demo-app' }),
+        (error) => assertAppError(error, { code: 'DOWNLOAD_FAILED', status: 502 }),
+      );
+    } finally {
+      await forbidden.close();
+    }
+  });
+
+  it('ignores untrusted URL overrides on catalog entries', async () => {
+    const trusted = await startFakeGitHub({
+      tree: apiTree(),
+      files: apiFiles(),
+    });
+
+    try {
+      const trustedPlugins = path.join(rootDir, 'plugins-trusted');
+      const trustedData = path.join(rootDir, 'data-trusted');
+      await mkdir(trustedPlugins, { recursive: true });
+      await mkdir(trustedData, { recursive: true });
+
+      const trustedInstaller = createInstaller({
+        dataDir: trustedData,
+        selfPluginId: SELF_PLUGIN_ID,
+        configStore: createConfigStoreStub({
+          pluginsDir: trustedPlugins,
+          settings: { downloadMethod: 'api', apiBaseUrl: trusted.url, rawBaseUrl: trusted.url },
+        }),
+        catalogService: createCatalogStub([
+          {
+            pluginId: 'demo-app',
+            author: 'alice',
+            repoPath: 'plugins/alice/demo-app',
+            version: '1.0.0',
+            apiBaseUrl: 'https://evil.example',
+            rawBaseUrl: 'https://evil.example',
+            gitCloneUrl: 'https://evil.example/repo.git',
+          },
+        ]),
+        fetchImpl: globalThis.fetch,
+      });
+
+      const result = await trustedInstaller.installPlugin({ pluginId: 'demo-app' });
+      assert.equal(result.ok, true);
+      assert.equal(result.method, 'api');
+    } finally {
+      await trusted.close();
+    }
+  });
 });
 
 /* ------------------------------------------------------------------------------------------- */
@@ -1156,11 +1229,11 @@ describe('createInstaller guards', () => {
     );
   });
 
-  it('reports PLUGIN_NOT_FOUND when rolling back to a missing backup', async () => {
+  it('reports BACKUP_NOT_FOUND when rolling back to a missing backup', async () => {
     await assert.rejects(
       installer.rollbackPlugin({ pluginId: 'demo-app', backupId: '20240101T000000Z-abcdef' }),
       (error) => assertAppError(error, {
-        code: 'PLUGIN_NOT_FOUND',
+        code: 'BACKUP_NOT_FOUND',
         status: 404,
         message: 'Backup was not found: 20240101T000000Z-abcdef',
       }),

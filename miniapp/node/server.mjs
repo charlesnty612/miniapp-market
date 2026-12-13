@@ -10,7 +10,7 @@
  * connections, and the returned `dispose()` shuts the whole thing down cleanly.
  */
 
-import { readFile } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 
@@ -44,6 +44,7 @@ const READ_METHODS = new Set(['GET', 'HEAD']);
 const ASSET_CONTENT_TYPES = new Map([
   ['styles.css', 'text/css; charset=utf-8'],
   ['i18n.js', 'text/javascript; charset=utf-8'],
+  ['permissions.js', 'text/javascript; charset=utf-8'],
   ['app.js', 'text/javascript; charset=utf-8'],
 ]);
 
@@ -262,16 +263,45 @@ export function createServerHandler(context, deps = {}) {
     return secrets;
   }
 
+  function redactString(value, secrets) {
+    let text = typeof value === 'string' ? value : String(value ?? '');
+    for (const secret of secrets) text = text.split(secret).join('[redacted]');
+    text = text.replace(BEARER_RE, 'Bearer [redacted]');
+    text = text.replace(URL_CREDENTIAL_RE, '$1[redacted]@');
+    text = text.replace(KNOWN_TOKEN_RE, '[redacted]');
+    return text;
+  }
+
   async function redact(value) {
     try {
-      let text = typeof value === 'string' ? value : String(value ?? '');
-      for (const secret of await collectSecrets()) text = text.split(secret).join('[redacted]');
-      text = text.replace(BEARER_RE, 'Bearer [redacted]');
-      text = text.replace(URL_CREDENTIAL_RE, '$1[redacted]@');
-      text = text.replace(KNOWN_TOKEN_RE, '[redacted]');
-      return text;
+      return redactString(value, await collectSecrets());
     } catch {
       return 'Request failed';
+    }
+  }
+
+  function redactDetailValue(value, secrets, depth = 0) {
+    if (value === null || value === undefined) return value;
+    if (typeof value === 'string') return redactString(value, secrets);
+    if (typeof value === 'number' || typeof value === 'boolean') return value;
+    if (depth >= 4) return '[redacted]';
+    if (Array.isArray(value)) return value.map((item) => redactDetailValue(item, secrets, depth + 1));
+    if (isPlainObject(value)) {
+      const result = {};
+      for (const [key, entry] of Object.entries(value)) {
+        result[key] = redactDetailValue(entry, secrets, depth + 1);
+      }
+      return result;
+    }
+    return redactString(value, secrets);
+  }
+
+  async function redactDetail(value) {
+    if (value === undefined) return undefined;
+    try {
+      return redactDetailValue(value, await collectSecrets());
+    } catch {
+      return undefined;
     }
   }
 
@@ -468,11 +498,11 @@ export function createServerHandler(context, deps = {}) {
   /* Route handlers                                                                            */
   /* ----------------------------------------------------------------------------------------- */
 
-  async function handleBootstrap(response) {
-    sendJson(response, 200, await buildBootstrap());
+  async function handleBootstrap(response, headOnly) {
+    sendJson(response, 200, await buildBootstrap(), { headOnly });
   }
 
-  async function handleCatalog(response, url, signal) {
+  async function handleCatalog(response, url, signal, headOnly) {
     const refreshValue = url.searchParams.get('refresh');
     const refresh = refreshValue === '1' || refreshValue === 'true';
 
@@ -499,17 +529,22 @@ export function createServerHandler(context, deps = {}) {
       .filter((entry) => !entry.pluginId.startsWith('.miniapp-market-'))
       .map((entry) => ({ ...entry, backupCount: backupCountMap.get(entry.pluginId) ?? 0 }));
 
-    sendJson(response, 200, {
-      lastSyncAt: nullableText(catalog?.lastSyncAt),
-      fromCache: catalog?.fromCache === true,
-      staleWarning: nullableText(catalog?.staleWarning),
-      stats: buildStats(items, localOnlyPlugins),
-      items,
-      localOnlyPlugins,
-    });
+    sendJson(
+      response,
+      200,
+      {
+        lastSyncAt: nullableText(catalog?.lastSyncAt),
+        fromCache: catalog?.fromCache === true,
+        staleWarning: nullableText(catalog?.staleWarning),
+        stats: buildStats(items, localOnlyPlugins),
+        items,
+        localOnlyPlugins,
+      },
+      { headOnly },
+    );
   }
 
-  async function handlePluginDetail(response, rawId, signal) {
+  async function handlePluginDetail(response, rawId, signal, headOnly) {
     const pluginId = decodePluginId(rawId);
     const detail = await catalogService.getPluginDetail(pluginId, { signal });
 
@@ -520,25 +555,30 @@ export function createServerHandler(context, deps = {}) {
 
     const item = summarizeItem(detail?.item ?? { pluginId }, installedEntry, backups.length);
 
-    sendJson(response, 200, {
-      item,
-      manifest: detail?.manifest ?? null,
-      miniappManifest: detail?.miniappManifest ?? null,
-      capabilities: detail?.capabilities ?? null,
-      permissions: Array.isArray(detail?.permissions) ? detail.permissions : [],
-      minHostVersion: detail?.minHostVersion ?? null,
-      readme: detail?.readme ?? { zh: null, en: null, dataAndAccessSection: null, testedEnvSection: null },
-      local: installedEntry,
-      backups,
-    });
+    sendJson(
+      response,
+      200,
+      {
+        item,
+        manifest: detail?.manifest ?? null,
+        miniappManifest: detail?.miniappManifest ?? null,
+        capabilities: detail?.capabilities ?? null,
+        permissions: Array.isArray(detail?.permissions) ? detail.permissions : [],
+        minHostVersion: detail?.minHostVersion ?? null,
+        readme: detail?.readme ?? { zh: null, en: null, dataAndAccessSection: null, testedEnvSection: null },
+        local: installedEntry,
+        backups,
+      },
+      { headOnly },
+    );
   }
 
-  async function handlePluginIcon(response, rawId, signal) {
+  async function handlePluginIcon(response, rawId, signal, headOnly) {
     const pluginId = decodePluginId(rawId);
     const icon = await catalogService.getPluginIcon(pluginId, { signal });
 
     if (!icon || !Buffer.isBuffer(icon.buffer) || icon.buffer.byteLength === 0) {
-      sendError(response, 404, 'ICON_NOT_FOUND', 'Icon not found');
+      sendError(response, 404, 'ICON_NOT_FOUND', 'Icon not found', undefined, { headOnly });
       return;
     }
 
@@ -548,7 +588,7 @@ export function createServerHandler(context, deps = {}) {
       'cache-control': 'public, max-age=3600',
       'content-length': String(icon.buffer.byteLength),
     });
-    response.end(icon.buffer);
+    response.end(headOnly ? undefined : icon.buffer);
   }
 
   async function handleInstall(request, response, signal) {
@@ -595,8 +635,8 @@ export function createServerHandler(context, deps = {}) {
     sendJson(response, 200, result);
   }
 
-  async function handleBackups(response) {
-    sendJson(response, 200, { backups: await listBackups(dataDir) });
+  async function handleBackups(response, headOnly) {
+    sendJson(response, 200, { backups: await listBackups(dataDir) }, { headOnly });
   }
 
   async function handleDeleteBackup(response, rawPluginId, rawBackupId) {
@@ -631,6 +671,11 @@ export function createServerHandler(context, deps = {}) {
   }
 
   async function handleClearCache(response) {
+    if (typeof installer.clearRepoCache === 'function') {
+      await installer.clearRepoCache();
+    } else {
+      await rm(path.join(dataDir, 'repo-cache'), { recursive: true, force: true }).catch(() => undefined);
+    }
     await catalogService.clearCache();
     sendJson(response, 200, { ok: true });
   }
@@ -721,18 +766,19 @@ export function createServerHandler(context, deps = {}) {
     if (!pathname.startsWith('/api/')) throw notFoundError('Unknown route');
 
     const rest = pathname.slice('/api/'.length);
+    const headOnly = method === 'HEAD';
 
     const iconMatch = PLUGIN_ICON_RE.exec(rest);
     if (iconMatch) {
       requireReadMethod(method);
-      await handlePluginIcon(response, iconMatch[1], signal);
+      await handlePluginIcon(response, iconMatch[1], signal, headOnly);
       return;
     }
 
     const detailMatch = PLUGIN_DETAIL_RE.exec(rest);
     if (detailMatch) {
       requireReadMethod(method);
-      await handlePluginDetail(response, detailMatch[1], signal);
+      await handlePluginDetail(response, detailMatch[1], signal, headOnly);
       return;
     }
 
@@ -746,11 +792,11 @@ export function createServerHandler(context, deps = {}) {
     switch (rest) {
       case 'bootstrap':
         requireReadMethod(method);
-        await handleBootstrap(response);
+        await handleBootstrap(response, headOnly);
         return;
       case 'catalog':
         requireReadMethod(method);
-        await handleCatalog(response, url, signal);
+        await handleCatalog(response, url, signal, headOnly);
         return;
       case 'install':
         requireMethod(method, ['POST']);
@@ -766,7 +812,7 @@ export function createServerHandler(context, deps = {}) {
         return;
       case 'backups':
         requireReadMethod(method);
-        await handleBackups(response);
+        await handleBackups(response, headOnly);
         return;
       case 'settings':
         requireMethod(method, ['POST']);
@@ -797,10 +843,13 @@ export function createServerHandler(context, deps = {}) {
       return;
     }
 
+    const headOnly = typeof request?.method === 'string' && request.method.toUpperCase() === 'HEAD';
+
     if (error instanceof AppError) {
       const status = isValidStatusCode(error.status) ? error.status : 500;
       const code = typeof error.code === 'string' && error.code !== '' ? error.code : 'INTERNAL_ERROR';
       const message = await redact(error.message);
+      const detail = await redactDetail(error.detail);
 
       if (status >= 500) {
         logger.error('market.request_failed', {
@@ -810,12 +859,12 @@ export function createServerHandler(context, deps = {}) {
         });
       }
 
-      sendError(response, status, code, message, error.detail);
+      sendError(response, status, code, message, detail, { headOnly });
       return;
     }
 
     if (isAbortError(error)) {
-      sendError(response, 503, 'REQUEST_CANCELLED', 'The request was cancelled');
+      sendError(response, 503, 'REQUEST_CANCELLED', 'The request was cancelled', undefined, { headOnly });
       return;
     }
 
@@ -824,7 +873,7 @@ export function createServerHandler(context, deps = {}) {
       code: describeErrorCode(error),
       reason: await redact(error instanceof Error ? error.message : error),
     });
-    sendError(response, 500, 'INTERNAL_ERROR', 'Internal error');
+    sendError(response, 500, 'INTERNAL_ERROR', 'Internal error', undefined, { headOnly });
   }
 
   async function requestListener(request, response) {

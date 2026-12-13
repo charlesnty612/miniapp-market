@@ -676,7 +676,13 @@ export function createInstaller({
 
     const status = typeof envelope?.status === 'number' ? envelope.status : 0;
     const remaining = readRateLimitHeader(envelope, 'x-ratelimit-remaining');
-    if (status === 403 || status === 429 || remaining === '0') {
+    const retryAfter = readRateLimitHeader(envelope, 'retry-after');
+    const apiMessage = typeof envelope?.data?.message === 'string' ? envelope.data.message : '';
+    if (
+      status === 429 ||
+      remaining === '0' ||
+      (status === 403 && (Boolean(retryAfter) || /rate limit/i.test(apiMessage)))
+    ) {
       throw new AppError('GITHUB_RATE_LIMITED', 'GitHub API rate limit exceeded', { status: 429 });
     }
     if (envelope?.ok !== true) {
@@ -748,7 +754,9 @@ export function createInstaller({
       }
 
       const status = typeof result?.status === 'number' ? result.status : 0;
-      if (status === 403 || status === 429) {
+      const remaining = readRateLimitHeader(result, 'x-ratelimit-remaining');
+      const retryAfter = readRateLimitHeader(result, 'retry-after');
+      if (status === 429 || remaining === '0' || (status === 403 && Boolean(retryAfter))) {
         throw new AppError('GITHUB_RATE_LIMITED', 'GitHub API rate limit exceeded', { status: 429 });
       }
       if (result?.ok !== true || !Buffer.isBuffer(result.buffer)) {
@@ -783,12 +791,19 @@ export function createInstaller({
     await Promise.all(workers);
   }
 
-  async function downloadViaGit({ repoPath, gitCloneUrl, stageDir, signal }) {
+  async function downloadViaGit({ repoPath, gitCloneUrl, stageDir, signal }, allowRetry = true) {
     const repoCacheDir = path.join(dataDir, 'repo-cache');
     await mkdir(dataDir, { recursive: true });
 
     const gitDirStats = await statOrNull(path.join(repoCacheDir, '.git'));
     const freshClone = gitDirStats === null || !gitDirStats.isDirectory();
+
+    const retryFreshClone = async (error) => {
+      if (freshClone || !allowRetry || signal?.aborted || isAbortError(error)) throw error;
+      logWarn('Cached git repository failed; retrying with a fresh clone', { reason: errorMessage(error) });
+      await safeRemove(repoCacheDir);
+      return downloadViaGit({ repoPath, gitCloneUrl, stageDir, signal }, false);
+    };
 
     if (freshClone) {
       if ((await statOrNull(repoCacheDir)) !== null) await safeRemove(repoCacheDir);
@@ -806,7 +821,7 @@ export function createInstaller({
       try {
         await runExec('git', ['-C', repoCacheDir, 'remote', 'set-url', 'origin', gitCloneUrl], { signal });
       } catch (error) {
-        throw toDownloadError(error, 'git remote update failed');
+        return retryFreshClone(toDownloadError(error, 'git remote update failed'));
       }
     }
 
@@ -818,7 +833,7 @@ export function createInstaller({
       });
       fetchHeadAvailable = true;
     } catch (error) {
-      if (!freshClone) throw toDownloadError(error, 'git fetch failed');
+      if (!freshClone) return retryFreshClone(toDownloadError(error, 'git fetch failed'));
       logWarn('Initial git fetch failed; using the cloned branch head', { reason: errorMessage(error) });
     }
 
@@ -830,7 +845,7 @@ export function createInstaller({
         { signal },
       );
     } catch (error) {
-      throw toDownloadError(error, 'git checkout failed');
+      return retryFreshClone(toDownloadError(error, 'git checkout failed'));
     }
 
     const sourceDir = path.join(repoCacheDir, ...repoPath.split('/'));
@@ -876,10 +891,10 @@ export function createInstaller({
       const stageDir = path.join(pluginsDir, `.miniapp-market-stage-${pluginId}-${randomSuffix()}`);
 
       try {
-        const gitCloneUrl = pickText(entry.gitCloneUrl, settings.gitCloneUrl, DEFAULT_GIT_CLONE_URL);
-        const apiBaseUrl = pickText(entry.apiBaseUrl, settings.apiBaseUrl, DEFAULT_API_BASE);
-        const rawBaseUrl = pickText(entry.rawBaseUrl, settings.rawBaseUrl, DEFAULT_RAW_BASE);
-        const githubToken = pickText(settings.githubToken, entry.githubToken);
+        const gitCloneUrl = pickText(settings.gitCloneUrl, DEFAULT_GIT_CLONE_URL);
+        const apiBaseUrl = pickText(settings.apiBaseUrl, DEFAULT_API_BASE);
+        const rawBaseUrl = pickText(settings.rawBaseUrl, DEFAULT_RAW_BASE);
+        const githubToken = pickText(settings.githubToken);
         const downloadMethod = normalizeDownloadMethod(settings.downloadMethod);
 
         let usedMethod = null;
@@ -1049,7 +1064,7 @@ export function createInstaller({
 
       const payloadStats = await statOrNull(backupPayloadDir);
       if (payloadStats === null || !payloadStats.isDirectory()) {
-        throw new AppError('PLUGIN_NOT_FOUND', `Backup was not found: ${backupId}`, { status: 404 });
+        throw new AppError('BACKUP_NOT_FOUND', `Backup was not found: ${backupId}`, { status: 404 });
       }
 
       await mkdir(pluginsDir, { recursive: true });
@@ -1129,5 +1144,12 @@ export function createInstaller({
     });
   }
 
-  return { installPlugin, uninstallPlugin, rollbackPlugin };
+  async function clearRepoCache() {
+    return runMutation('clear-cache', async () => {
+      await safeRemove(path.join(dataDir, 'repo-cache'));
+      return { ok: true };
+    });
+  }
+
+  return { installPlugin, uninstallPlugin, rollbackPlugin, clearRepoCache };
 }

@@ -63,6 +63,17 @@ function buildSignal(timeoutMs, signal) {
   return AbortSignal.any([signal, timeoutSignal]);
 }
 
+function assertContentLength(response, maxBytes) {
+  if (!Number.isFinite(maxBytes) || maxBytes <= 0) return;
+  const declaredLength = Number(response.headers?.get?.('content-length'));
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    throw new AppError('DOWNLOAD_FAILED', 'Response exceeds max byte limit', {
+      status: 502,
+      detail: { maxBytes, contentLength: declaredLength },
+    });
+  }
+}
+
 /**
  * Validate and normalize an absolute base URL.
  *
@@ -97,11 +108,11 @@ export function validateHttpsUrl(input, { allowEmpty = false, allowLocalHttp = f
 }
 
 /**
- * Fetch a URL as text with a User-Agent and a hard timeout.
+ * Fetch a URL as text with a User-Agent, a hard timeout, and an optional byte cap.
  */
 export async function fetchText(
   url,
-  { timeoutMs = 15000, signal, headers = {}, fetchImpl = globalThis.fetch } = {},
+  { timeoutMs = 15000, signal, headers = {}, maxBytes = undefined, fetchImpl = globalThis.fetch } = {},
 ) {
   const response = await fetchImpl(url, {
     method: 'GET',
@@ -110,7 +121,31 @@ export async function fetchText(
     signal: buildSignal(timeoutMs, signal),
   });
 
-  const text = await response.text();
+  assertContentLength(response, maxBytes);
+
+  let text;
+  if (Number.isFinite(maxBytes) && maxBytes > 0 && typeof response.arrayBuffer === 'function') {
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.byteLength > maxBytes) {
+      throw new AppError('DOWNLOAD_FAILED', 'Response exceeds max byte limit', {
+        status: 502,
+        detail: { maxBytes, contentLength: buffer.byteLength },
+      });
+    }
+    text = new TextDecoder('utf-8').decode(buffer);
+  } else {
+    text = await response.text();
+    if (Number.isFinite(maxBytes) && maxBytes > 0) {
+      const byteLength = Buffer.byteLength(text, 'utf8');
+      if (byteLength > maxBytes) {
+        throw new AppError('DOWNLOAD_FAILED', 'Response exceeds max byte limit', {
+          status: 502,
+          detail: { maxBytes, contentLength: byteLength },
+        });
+      }
+    }
+  }
+
   return {
     ok: response.ok,
     status: response.status,
@@ -143,13 +178,7 @@ export async function fetchBuffer(
     signal: buildSignal(timeoutMs, signal),
   });
 
-  const declaredLength = Number(response.headers.get('content-length'));
-  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-    throw new AppError('DOWNLOAD_FAILED', 'Response exceeds max byte limit', {
-      status: 502,
-      detail: { maxBytes, contentLength: declaredLength },
-    });
-  }
+  assertContentLength(response, maxBytes);
 
   const buffer = Buffer.from(await response.arrayBuffer());
   if (buffer.byteLength > maxBytes) {
@@ -164,6 +193,7 @@ export async function fetchBuffer(
     status: response.status,
     buffer,
     contentType: response.headers.get('content-type') || 'application/octet-stream',
+    headers: response.headers,
   };
 }
 
@@ -234,7 +264,7 @@ export async function readJsonBody(request, maxBytes = 262144) {
 /**
  * Write a JSON response with cache headers that keep responses out of any layer of caching.
  */
-export function sendJson(response, status, payload) {
+export function sendJson(response, status, payload, { headOnly = false } = {}) {
   const body = `${JSON.stringify(payload === undefined ? null : payload)}\n`;
   const bytes = Buffer.byteLength(body);
   response.writeHead(status, {
@@ -242,17 +272,18 @@ export function sendJson(response, status, payload) {
     'cache-control': 'no-store',
     'content-length': String(bytes),
   });
-  response.end(body);
+  response.end(headOnly ? undefined : body);
   return body;
 }
 
 /**
  * Error envelope used by every route: `{ error, code, detail? }`.
  */
-export function sendError(response, status, code, message, detail) {
+export function sendError(response, status, code, message, detail, { headOnly = false } = {}) {
   sendJson(
     response,
     status,
     detail !== undefined ? { error: message, code, detail } : { error: message, code },
+    { headOnly },
   );
 }
